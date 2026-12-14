@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Ограничения агентов в этом проекте (базы muagba-opencode): off | on | status.
+#   ! ./.opencode/guards off     — снять: хуки-ограничители базы молчат
+#   ! ./.opencode/guards on      — вернуть
+#   ! ./.opencode/guards status
+#
+# Пометка одна на репозиторий, в общем каталоге git, поэтому действует во
+# всех рабочих деревьях. Срока нет: снято, пока не вернёте.
+set -uo pipefail
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+COMMON=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+MARK="${COMMON:-$ROOT/.opencode}/muagba-guards-off"
+LOGDIR="$ROOT/.opencode/logs"
+
+log() {
+  [ -d "$LOGDIR" ] || return 0
+  python3 - "$1" <<'PY' >> "$LOGDIR/agents.jsonl" 2>/dev/null
+import datetime, json, sys
+print(json.dumps({"ts": datetime.datetime.now().isoformat(timespec="seconds"),
+                  "event": "guards", "decision": sys.argv[1]}, ensure_ascii=False))
+PY
+}
+
+case "${1:-status}" in
+  off)
+    if [ -f "$MARK" ]; then
+      echo "Ограничения уже сняты."
+      exit 0
+    fi
+    mkdir -p "$(dirname "$MARK")"
+    python3 - "$MARK" <<'PY'
+import datetime, json, sys
+open(sys.argv[1], "w", encoding="utf-8").write(json.dumps({
+    "since": datetime.datetime.now().isoformat(timespec="seconds"),
+    "by": "human",
+}, ensure_ascii=False) + "\n")
+PY
+    log off
+    echo "Ограничения агентов сняты: protect-paths, guard-bash, heavy_guard, frame_lock, гейт."
+    echo "Вернуть: ./.opencode/guards on"
+    ;;
+  on)
+    if [ ! -f "$MARK" ]; then
+      echo "Ограничения и так действуют."
+      exit 0
+    fi
+    rm -f "$MARK"
+    log on
+    echo "Ограничения агентов действуют."
+    ;;
+  status)
+    if [ -f "$MARK" ]; then
+      echo "Ограничения сняты. Вернуть: ./.opencode/guards on"
+    else
+      echo "Ограничения действуют."
+    fi
+    ;;
+  *)
+    echo "guards: off | on | status" >&2
+    exit 2
+    ;;
+esac

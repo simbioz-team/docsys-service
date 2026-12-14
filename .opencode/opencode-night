@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Ночной запуск OpenCode в отдельном сервере.
+#
+#   ./.opencode/opencode-night --approved .opencode/night/approved.json
+#   ./.opencode/opencode-night --session ses_... --approved ...
+#
+# Отдельный сервер (`--standalone`) важен: env ночи принадлежит этому
+# процессу, а не общему фоновому серверу. Закрыл процесс — ночь кончилась.
+set -uo pipefail
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+APPROVED=""
+SESSION=""
+ARGS=()
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --approved)
+      APPROVED="${2:-}"
+      shift 2 || shift
+      ;;
+    --yes|--bg)
+      shift
+      ;;
+    --session)
+      SESSION="${2:-}"
+      [ -n "$SESSION" ] && ARGS+=(--session "$SESSION")
+      shift 2 || shift
+      ;;
+    --resume)
+      # Claude-флаг; в OpenCode та же сессия — через --session.
+      SESSION="${2:-}"
+      [ -n "$SESSION" ] && ARGS+=(--session "$SESSION")
+      shift 2 || shift
+      ;;
+    *)
+      ARGS+=("$1")
+      shift
+      ;;
+  esac
+done
+
+# Новая ночь отменяет утреннюю пометку «ночь снята» для этой сессии.
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
+if [ -n "$SESSION" ]; then
+  rm -f "$CONFIG/opencode/muagba-night/closed/$SESSION.json"
+fi
+
+export MUAGBA_MODE=night
+export MUAGBA_NIGHT_START="$(date -Iseconds)"
+if [ -n "$APPROVED" ]; then
+  export MUAGBA_NIGHT_APPROVED="$APPROVED"
+fi
+
+cd "$ROOT"
+exec opencode --standalone "${ARGS[@]}"

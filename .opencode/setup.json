@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "traits": {
+    "ui": true,
+    "storage": true,
+    "model": true,
+    "remote": false
+  },
+  "confirmed": {}
+}
