@@ -11,6 +11,7 @@
 .opencode/logs/
 # корень плагина для github-установки (пишет плагин при старте)
 .opencode/muagba-root
+.opencode/docsys-home
 # личные инструкции
 CLAUDE.local.md
 

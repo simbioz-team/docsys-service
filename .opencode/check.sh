@@ -98,6 +98,15 @@ run_target() {  # <имя>
 # и незаполненный слот начнёт ронять проверку.
 python3 .opencode/check-frames.py --soft
 
+DOCSYS="${DOCSYS_HOME:-}"
+if [ -z "$DOCSYS" ] && [ -s .opencode/docsys-home ]; then
+  DOCSYS=$(head -n 1 .opencode/docsys-home)
+fi
+if [ -z "$DOCSYS" ] || [ ! -f "$DOCSYS/scripts/check_docs.py" ]; then
+  DOCSYS=../docsys-opencode
+fi
+python3 "$DOCSYS/scripts/check_docs.py" || exit 1
+
 # Коды ответа сетевых взаимодействий — по реестру (ADR-0019, вопрос В6.10).
 # Без .opencode/response-codes.json ничего не делает.
 [ -f .opencode/check-codes.py ] && { python3 .opencode/check-codes.py || exit 1; }

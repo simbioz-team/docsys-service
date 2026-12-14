@@ -1,0 +1,17 @@
+{
+  "version": "1.0",
+  "docs_dir": "docs",
+  "extra_roots": [{"glob": "specs/*/spec.md"}],
+  "registries": {"index": "docs/INDEX.md", "tags": "docs/TAGS.md", "index_limit": 0},
+  "statuses": ["active", "draft", "deprecated", "superseded", "archived"],
+  "tiers": ["foundation", "feature", "feature-derived"],
+  "types": [
+    {"name": "frame", "template": "frame.md", "path": "docs/{slug}.md"},
+    {"name": "product", "template": "frame.md", "path": "docs/product/{slug}.md"},
+    {"name": "adr", "template": "adr.md", "path": "docs/decisions/adr-{NNN}-{slug}.md"},
+    {"name": "source", "template": "source.md", "path": "docs/sources/{slug}.md"},
+    {"name": "design", "template": "design.md", "path": "docs/architecture/{slug}.md"},
+    {"name": "spec", "template": "spec.md", "path": "specs/{NNN}-{slug}/spec.md"}
+  ],
+  "exclude": ["docs/INDEX.md", "docs/TAGS.md", "docs/AGENTS.md", "docs/decisions/adr-0000-template.md", "docs/journal/**"]
+}
