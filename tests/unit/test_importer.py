@@ -1,4 +1,5 @@
 import pytest
+from markdown_it import MarkdownIt
 
 from docsys.markdown.importer import DuplicateSectionIds, import_markdown
 
@@ -68,6 +69,37 @@ def test_nested_heading_does_not_turn_into_indented_code() -> None:
     assert result.source == source.replace(
         b"    ## Nested", f"    <!-- section: {section.section_id} -->\n    ## Nested".encode()
     )
+    assert import_markdown(result.source) == result
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "1. first\n1. # B\n",
+        "1. outer\n   1. first\n   1. # B\n1. last\n",
+        "1. first\n1. - # B\n   - next\n1. last\n",
+        "> - first\n> - 10) ## B\n>   11) next\n",
+        "- first\n- Title\n  ===\n",
+    ],
+)
+def test_heading_keeps_list_structure(source: str) -> None:
+    parser = MarkdownIt("gfm-like", {"linkify": False})
+    result = import_markdown(source.encode())
+    (section,) = result.sections
+    rendered = parser.render(result.source.decode())
+    comment = f"<!-- section: {section.section_id} -->\n"
+    assert rendered.count(comment) == 1
+    assert rendered.replace(comment, "") == parser.render(source)
+    assert import_markdown(result.source) == result
+
+
+def test_bom_stays_before_frontmatter() -> None:
+    metadata = "\ufeff---\nstatus: active\n# YAML\n---\n"
+    result = import_markdown((metadata + "# Heading").encode())
+    assert result.declared_status == "active"
+    (section,) = result.sections
+    assert section.heading_line == 6
+    assert result.source == f"{metadata}<!-- section: {section.section_id} -->\n# Heading".encode()
     assert import_markdown(result.source) == result
 
 

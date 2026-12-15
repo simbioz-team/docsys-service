@@ -1,6 +1,7 @@
 """Разбор одного исходника без обращения к хранилищу и без публикации."""
 
 import re
+from codecs import BOM_UTF8
 from collections import defaultdict
 from dataclasses import dataclass
 from io import StringIO
@@ -71,9 +72,28 @@ def _blocks(lines: list[str], start: int) -> tuple[dict[int, str], dict[int, int
     return comments, headings
 
 
+_LIST_MARKER = re.compile(r"(?:[-+*]|[0-9]{1,9}[.)])(?=[ \t])")
+
+
+def _heading_prefixes(line: str) -> tuple[str, str]:
+    # Маркеры остаются на первой строке элемента, заголовок продолжает его
+    # с тем же отступом. Знаки цитирования нужны на обеих строках.
+    end = 0
+    while True:
+        while end < len(line) and line[end] in " \t>":
+            end += 1
+        marker = _LIST_MARKER.match(line, end)
+        if marker is None:
+            break
+        end = marker.end()
+    prefix = line[:end]
+    return prefix, _LIST_MARKER.sub(lambda m: " " * len(m[0]), prefix)
+
+
 def import_markdown(source: bytes) -> ImportedMarkdown:
     """Вставить только недостающие комментарии, сохранив байты остальных строк."""
-    lines = StringIO(source.decode("utf-8"), newline="").readlines()
+    bom = BOM_UTF8 if source.startswith(BOM_UTF8) else b""
+    lines = StringIO(source.decode("utf-8-sig"), newline="").readlines()
     start, declared_status = _frontmatter(lines)
     comments, headings = _blocks(lines, start)
     output: list[str] = []
@@ -85,9 +105,9 @@ def import_markdown(source: bytes) -> ImportedMarkdown:
             section_id = comments.get(index - 1)
             if section_id is None:
                 section_id = uuid4().hex
-                # Комментарий не должен разрывать цитату или вложенный список.
-                prefix = line[: len(line) - len(line.lstrip(" \t>"))]
+                prefix, continuation = _heading_prefixes(line)
                 output.append(f"{prefix}<!-- section: {section_id} -->{eol}")
+                line = continuation + line[len(prefix) :]
             sections.append(Section(section_id, headings[index], len(output) + 1))
         output.append(line)
-    return ImportedMarkdown("".join(output).encode("utf-8"), tuple(sections), declared_status)
+    return ImportedMarkdown(bom + "".join(output).encode("utf-8"), tuple(sections), declared_status)
