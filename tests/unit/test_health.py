@@ -1,11 +1,27 @@
 import asyncio
 import json
+from pathlib import Path
 from unittest.mock import patch
 
 import httpx
 import pytest
 
 from docsys.api import main
+
+
+def test_postgres_requires_success_for_this_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    checked = tmp_path / "checked"
+    monkeypatch.setattr(main, "CHECKED", checked)
+    with patch("psycopg.connect") as connect:
+        db = connect.return_value.__enter__.return_value
+        db.execute.return_value.fetchone.return_value = ("123.456789",)
+        assert not main.probe().postgres
+        checked.write_text("123.456789")
+        assert main.probe().postgres
+        db.execute.return_value.fetchone.return_value = ("124.000000",)
+        assert not main.probe().postgres
 
 
 def test_monitor_logs_only_initial_state_and_changes(capsys: pytest.CaptureFixture[str]) -> None:
@@ -35,8 +51,16 @@ def test_monitor_logs_only_initial_state_and_changes(capsys: pytest.CaptureFixtu
     ],
 )
 def test_readiness_requires_both_components(
-    postgres: bool, git: bool, status: int, code: str, monkeypatch: pytest.MonkeyPatch
+    postgres: bool,
+    git: bool,
+    status: int,
+    code: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
+    checked = tmp_path / "checked"
+    checked.write_text("123.456789")
+    monkeypatch.setattr(main, "CHECKED", checked)
     monkeypatch.setattr(main.monitor, "current", main.Health(postgres, git))
 
     async def request() -> httpx.Response:
@@ -48,6 +72,16 @@ def test_readiness_requires_both_components(
     assert response.status_code == status
     assert response.headers["cache-control"] == "no-store"
     assert response.json() == {"postgres": postgres, "git": git, "code": code}
+    if status == 200:
+        # При рестарте БД прошлый снимок монитора ещё может быть зелёным.
+        checked.unlink()
+        response = asyncio.run(request())
+        assert response.status_code == 503
+        assert response.json() == {
+            "postgres": False,
+            "git": True,
+            "code": "installation.unavailable",
+        }
 
 
 def test_new_subscription_and_change_notify_every_client(monkeypatch: pytest.MonkeyPatch) -> None:

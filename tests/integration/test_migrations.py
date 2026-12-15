@@ -4,6 +4,7 @@ import secrets
 import subprocess
 from collections.abc import Callable
 
+import httpx
 import psycopg
 import pytest
 from alembic import command
@@ -43,6 +44,32 @@ def snapshot(compose: Callable[..., str]) -> str:
         SELECT roleid, member FROM pg_auth_members ORDER BY roleid, member;
     """,
     )
+
+
+def start_app(compose: Callable[..., str]) -> str:
+    compose("up", "--build", "--pull", "never", "--wait", "--wait-timeout", "60", "app")
+    url = f"http://{compose('port', 'app', '8000')}"
+    assert_health(url, ready=True)
+    return url
+
+
+def assert_health(url: str, *, ready: bool) -> None:
+    with httpx.Client(base_url=url, trust_env=False) as client:
+        response = client.get("/api/health")
+        if ready and response.status_code == 503:
+            # После восстановления ждём обновления снимка, а не рестарта app.
+            with client.stream("GET", "/api/events", timeout=10) as events:
+                for line in events.iter_lines():
+                    if line.startswith("data:"):
+                        response = client.get("/api/health")
+                        if response.status_code != 503:
+                            break
+    assert response.status_code == (200 if ready else 503), response.text
+    assert response.json() == {
+        "code": "installation.ready" if ready else "installation.unavailable",
+        "postgres": ready,
+        "git": True,
+    }
 
 
 def test_retry_after_rejected_secrets_on_same_volume(
@@ -110,7 +137,11 @@ def test_restart_preserves_separate_logins_and_data(fresh_db: Callable[..., str]
 def test_restart_refuses_unsafe_database_without_repair(
     fresh_db: Callable[..., str], monkeypatch: pytest.MonkeyPatch, damage: str
 ) -> None:
-    fresh_db(*START_DB)
+    url = None
+    if damage in ("ALTER ROLE docsys BYPASSRLS", "equivalent-changed-env"):
+        url = start_app(fresh_db)
+    else:
+        fresh_db(*START_DB)
     admin(fresh_db, "CREATE TABLE saved AS SELECT 42 AS id")
     prefix = os.environ["POSTGRES_PASSWORD"][:-1]
     if damage.startswith("equivalent"):
@@ -153,6 +184,13 @@ SQL""",
     assert snapshot(fresh_db) == before
     if prefix in fresh_db("logs", "--no-color", "db"):
         pytest.fail("Database restart logged a password")
+    if url is not None:
+        assert_health(url, ready=False)
+    if url is not None and damage == "ALTER ROLE docsys BYPASSRLS":
+        admin(fresh_db, "ALTER ROLE docsys NOBYPASSRLS")
+        fresh_db("stop", "db")
+        fresh_db(*START_DB)
+        assert_health(url, ready=True)
 
 
 @pytest.mark.parametrize(
@@ -193,7 +231,7 @@ def test_diagnostics_without_migrator(
     fresh_db: Callable[..., str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DOCSYS_MIGRATOR_PASSWORD")
-    fresh_db(*START_DB)
+    start_app(fresh_db)
     with psycopg.connect(
         host="127.0.0.1",
         port=int(fresh_db("port", "db", "5432").split(":")[1]),

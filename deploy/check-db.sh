@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-checked=/var/run/postgresql/docsys-checked
+checked=/run/docsys/checked
 
 login() {
     psql -XwAtq -h "$host" -U "$1" -d docsys -c 'SELECT current_user'
@@ -66,6 +66,7 @@ SQL
 case "$1" in
     start)
         rm -f "$checked"
+        install -d -o postgres -g postgres -m 0755 /run/docsys
         if [[ -z $DOCSYS_MIGRATOR_PASSWORD ]]; then unset DOCSYS_MIGRATOR_PASSWORD; fi
         if [[ ! -s $PGDATA/PG_VERSION ]]; then
             if ! gosu postgres bash /check-db.sh preflight >/dev/null 2>&1; then
@@ -83,11 +84,18 @@ case "$1" in
         # Временный сервер инициализации не слушает TCP. Не засоряем журнал
         # отказами SCRAM каждые три секунды: успех действует до рестарта db.
         pg_isready -q -h 127.0.0.1 -U postgres -d docsys
-        if [[ -e $checked ]]; then exit 0; fi
         export PGOPTIONS='-c search_path=pg_catalog -c default_transaction_read_only=on'
+        started=$(psql -XwAtq -v ON_ERROR_STOP=1 -d docsys \
+            -c 'SELECT extract(epoch FROM pg_postmaster_start_time())::text')
+        [[ -n $started ]]
+        if [[ -f $checked && $(<"$checked") == "$started" ]]; then exit 0; fi
+        rm -f "$checked"
         [[ $(check_roles 2>/dev/null) == t ]]
         check_logins 127.0.0.1 2>/dev/null
-        touch "$checked"
+        # Приложение видит только результат полной проверки этого запуска.
+        umask 022
+        printf '%s' "$started" > "$checked.tmp"
+        mv -f "$checked.tmp" "$checked"
         ;;
     *) exit 1 ;;
 esac

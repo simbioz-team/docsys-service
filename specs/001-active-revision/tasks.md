@@ -19,7 +19,7 @@ T001 — изолированная
 - [ ] T011 Разделить роли PostgreSQL → мигратор и приложение подключаются отдельно; приложение не владеет таблицами, не обходит RLS и не получает секрет мигратора. [R4, R7, R10]
   Файлы: deploy/init-db.sql, compose.yaml, deploy/Dockerfile, .dockerignore, tests/integration/conftest.py, tests/integration/test_migrations.py
 - [ ] T015 Проверять роли при каждом запуске по ADR-047 → повтор новой установки после ошибки секретов успешен на том же томе, небезопасная существующая БД не готова и не изменяется автоматически, диагностика без мигратора работает. [R4, R7, R10]
-  Файлы: compose.yaml, deploy/init-db.sql, deploy/check-db.sh, deploy/Dockerfile, .dockerignore, tests/integration/conftest.py, tests/integration/test_migrations.py, README.md
+  Файлы: compose.yaml, deploy/init-db.sql, deploy/check-db.sh, deploy/Dockerfile, .dockerignore, src/docsys/api/main.py, tests/unit/test_health.py, tests/integration/conftest.py, tests/integration/test_migrations.py, README.md
 - [ ] T012 Создать схему доступа → Alembic с нуля создаёт компании, учётные записи, роли, назначения, области, документы, токены, сессии и делегирование. Межфирменные связи исключены, доступ приложения по умолчанию закрыт. [R4, R7, R8, R10]
   Файлы: src/docsys/storage/migrations/versions/, tests/integration/test_access_schema.py
   Миграция: первая схема доступа PostgreSQL

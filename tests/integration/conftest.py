@@ -47,13 +47,14 @@ def _isolated_db() -> Iterator[Callable[..., str]]:
             if name.startswith(("PG", "DOCSYS_MIGRATOR_")):
                 env.delenv(name)
         prefix = secrets.token_hex(32)
+        env.setenv("DOCSYS_PORT", "0")
         env.setenv("POSTGRES_PASSWORD", prefix + "é")
         env.setenv("DOCSYS_MIGRATOR_PASSWORD", prefix + "e\u0301!")
         try:
             yield compose
         finally:
-            # Уникальный проект владеет одноразовым томом между запусками db.
-            compose("down", "--volumes")
+            # Удаляем тома и собранный для этого проекта образ app, не образ postgres.
+            compose("down", "--volumes", "--rmi", "local")
 
 
 @pytest.fixture

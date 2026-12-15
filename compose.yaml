@@ -8,6 +8,7 @@ services:
     entrypoint: [bash, /check-db.sh, start]
     volumes:
       - postgres:/var/lib/postgresql/data
+      - readiness:/run/docsys
       - ./deploy/check-db.sh:/check-db.sh:ro
       - ./deploy/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
     mem_limit: 512m
@@ -43,6 +44,8 @@ services:
       PGDATABASE: docsys
       PGUSER: docsys
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting Docsys}
+    volumes:
+      - readiness:/run/docsys:ro
     depends_on:
       db:
         condition: service_healthy
@@ -56,3 +59,4 @@ services:
       retries: 10
 volumes:
   postgres:
+  readiness:

@@ -11,6 +11,8 @@ from fastapi import FastAPI, Response
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+CHECKED = Path("/run/docsys/checked")
+
 
 class Health(NamedTuple):
     postgres: bool
@@ -20,8 +22,11 @@ class Health(NamedTuple):
 def probe() -> Health:
     try:
         with psycopg.connect(connect_timeout=2, options="-c statement_timeout=2000") as db:
-            postgres = db.execute("SELECT 1").fetchone() == (1,)
-    except psycopg.Error:
+            row = db.execute(
+                "SELECT extract(epoch FROM pg_catalog.pg_postmaster_start_time())::text"
+            ).fetchone()
+            postgres = row == (CHECKED.read_text(encoding="ascii"),)
+    except psycopg.Error, OSError, UnicodeError:
         postgres = False
 
     try:
@@ -88,6 +93,9 @@ app = FastAPI(title="Docsys", lifespan=lifespan)
 @app.get("/api/health", responses={503: {"description": "Dependency unavailable"}})
 def health(response: Response) -> dict[str, bool | str]:
     state = monitor.current
+    # db снимает подтверждение при старте, не дожидаясь следующего опроса.
+    if state.postgres and not CHECKED.is_file():
+        state = Health(False, state.git)
     response.headers["Cache-Control"] = "no-store"
     if all(state):
         code = "installation.ready"
