@@ -30,6 +30,14 @@
         "docs/constitution.md": "ac40154b",
         "docs/definition-of-done.md": "780eafc9"
       }
+    },
+    "stack.audit": {
+      "at": "2026-12-15",
+      "note": "Технологический стек и структура согласованы",
+      "fingerprint": {
+        "docs/tech-stack.md": "10aa29db",
+        "docs/structure.md": "36a6655f"
+      }
     }
   }
 }
