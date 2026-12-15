@@ -54,6 +54,23 @@ DOCSYS_TEST_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$(docker compo
 Тест создаёт изолированный проект Compose с временной БД. Проверяет
 готовность API, доступность PostgreSQL, Git CLI и выдачу HTML.
 
+## Миграции PostgreSQL для разработки
+
+Из корня репозитория подключайтесь к отдельной тестовой БД PostgreSQL 17.
+Задайте в окружении процесса `DOCSYS_MIGRATOR_HOST`, `DOCSYS_MIGRATOR_PORT`,
+`DOCSYS_MIGRATOR_DATABASE`, `DOCSYS_MIGRATOR_USER` и `DOCSYS_MIGRATOR_PASSWORD`.
+Для миграций нужна отдельная роль с правом создавать объекты в целевой схеме.
+Приложение использует свою непривилегированную роль.
+
+```bash
+uv run --frozen alembic current
+uv run --frozen alembic upgrade head
+uv run --frozen alembic current
+```
+
+До появления первой миграции `current` не выводит номер редакции.
+Параметры подключения приложения `PG*` не заменяют настройки мигратора.
+
 ## Документы
 
 | Что | Где |
