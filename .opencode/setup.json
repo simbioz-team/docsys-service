@@ -6,5 +6,22 @@
     "model": true,
     "remote": false
   },
-  "confirmed": {}
+  "confirmed": {
+    "product.audit": {
+      "at": "2026-12-15",
+      "note": "Продуктовые документы проверены",
+      "fingerprint": {
+        "docs/product/mission.md": "6d71ab1b",
+        "docs/product/roadmap.md": "cc51df1f"
+      }
+    },
+    "product.owned": {
+      "at": "2026-12-15",
+      "note": "Документы соответствуют моему замыслу",
+      "fingerprint": {
+        "docs/product/mission.md": "6d71ab1b",
+        "docs/product/roadmap.md": "cc51df1f"
+      }
+    }
+  }
 }
