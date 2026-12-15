@@ -15,6 +15,9 @@ services:
         fi
         if [ -z "$$DOCSYS_MIGRATOR_PASSWORD" ]; then
           unset DOCSYS_MIGRATOR_PASSWORD
+        else
+          # Проверка в init-db.sql идёт через сокет временного сервера, не trust.
+          export POSTGRES_INITDB_ARGS='--auth-local=scram-sha-256 --auth-host=scram-sha-256 --lc-messages=C'
         fi
         export POSTGRES_PASSWORD=$$(cat /proc/sys/kernel/random/uuid)
         exec docker-entrypoint.sh postgres

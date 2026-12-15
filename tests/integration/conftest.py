@@ -1,7 +1,8 @@
 import os
 import secrets
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
 import psycopg
 import pytest
@@ -17,8 +18,8 @@ services:
 """
 
 
-@pytest.fixture(scope="session")
-def postgres_port() -> Iterator[int]:
+@contextmanager
+def _isolated_db() -> Iterator[Callable[..., str]]:
     project = f"docsys-integration-{secrets.token_hex(8)}"
 
     def compose(*args: str) -> str:
@@ -45,13 +46,31 @@ def postgres_port() -> Iterator[int]:
         for name in list(os.environ):
             if name.startswith(("PG", "DOCSYS_MIGRATOR_")):
                 env.delenv(name)
-        env.setenv("POSTGRES_PASSWORD", secrets.token_hex(32))
-        env.setenv("DOCSYS_MIGRATOR_PASSWORD", secrets.token_hex(32))
+        prefix = secrets.token_hex(32)
+        env.setenv("POSTGRES_PASSWORD", prefix + "é")
+        env.setenv("DOCSYS_MIGRATOR_PASSWORD", prefix + "e\u0301!")
         try:
-            compose("up", "--no-build", "--wait", "--wait-timeout", "60", "db")
-            yield int(compose("port", "db", "5432").split(":")[1])
+            yield compose
         finally:
             compose("down")
+
+
+@pytest.fixture
+def fresh_db() -> Iterator[Callable[..., str]]:
+    with _isolated_db() as compose:
+        yield compose
+
+
+@pytest.fixture(scope="session")
+def db_service() -> Iterator[Callable[..., str]]:
+    with _isolated_db() as compose:
+        compose("up", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "60", "db")
+        yield compose
+
+
+@pytest.fixture(scope="session")
+def postgres_port(db_service: Callable[..., str]) -> int:
+    return int(db_service("port", "db", "5432").split(":")[1])
 
 
 @pytest.fixture(scope="session")

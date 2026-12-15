@@ -1,12 +1,67 @@
 import json
 import os
+import secrets
 import subprocess
+from collections.abc import Callable
 
 import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+
+START_DB = ("up", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "60", "db")
+
+
+@pytest.mark.parametrize(
+    "suffix", ["e\u0301", "\u00adé", "\uff45\u0301"], ids=["nfd", "soft-hyphen", "nfkc"]
+)
+def test_init_rejects_equivalent_scram_passwords(
+    fresh_db: Callable[..., str], monkeypatch: pytest.MonkeyPatch, suffix: str
+) -> None:
+    prefix = secrets.token_hex(32)
+    monkeypatch.setenv("POSTGRES_PASSWORD", prefix + "é")
+    monkeypatch.setenv("DOCSYS_MIGRATOR_PASSWORD", prefix + suffix)
+    with pytest.raises(subprocess.CalledProcessError):
+        fresh_db(*START_DB)
+    logs = fresh_db("logs", "--no-color", "db")
+    if prefix in logs:
+        pytest.fail("Database initialization logged a password")
+    assert "Use separate passwords for the application and migrator" in logs
+
+
+def test_init_accepts_distinct_passwords_when_scram_skips_normalization(
+    fresh_db: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Табуляция запрещена в SASLprep: PostgreSQL использует исходные байты.
+    prefix = secrets.token_hex(32) + "\t"
+    monkeypatch.setenv("POSTGRES_PASSWORD", prefix + "é")
+    monkeypatch.setenv("DOCSYS_MIGRATOR_PASSWORD", prefix + "e\u0301")
+    fresh_db(*START_DB)
+    if prefix in fresh_db("logs", "--no-color", "db"):
+        pytest.fail("Database initialization logged a password")
+
+
+def test_local_postgres_keeps_admin_access(db_service: Callable[..., str]) -> None:
+    user = db_service("exec", "-T", "-u", "postgres", "db", "psql", "-XwAtc", "SELECT current_user")
+    assert user == "postgres"
+
+
+def test_diagnostics_without_migrator(
+    fresh_db: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DOCSYS_MIGRATOR_PASSWORD")
+    fresh_db(*START_DB)
+    with psycopg.connect(
+        host="127.0.0.1",
+        port=int(fresh_db("port", "db", "5432").split(":")[1]),
+        dbname="docsys",
+        user="docsys",
+        password=os.environ["POSTGRES_PASSWORD"],
+    ) as connection:
+        assert connection.execute(
+            "SELECT current_user, to_regrole('docsys_migrator')"
+        ).fetchone() == ("docsys", None)
 
 
 def test_upgrade_from_empty_database_as_migrator(
