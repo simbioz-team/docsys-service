@@ -44,6 +44,16 @@ pytest, типы TypeScript, сборку Vite и Playwright. Браузерны
 используют тестовый поток событий и ответы API. Проверка с настоящей
 БД описана отдельно в рецепте запуска.
 
+Для проверки старта из уже собранного образа без внешней сети:
+
+```bash
+DOCSYS_TEST_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q app)")" \
+  ./.opencode/heavy-slot -- bash tests/offline-installation.sh
+```
+
+Тест создаёт изолированный проект Compose с временной БД. Проверяет
+готовность API, доступность PostgreSQL, Git CLI и выдачу HTML.
+
 ## Документы
 
 | Что | Где |
