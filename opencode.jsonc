@@ -1,6 +1,18 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "plugins": ["../muagba-opencode", "../docsys-opencode"],
+  // Прямые вызовы ролей. Профили оркестратора — .opencode/routing.json.
+  "agents": {
+    "researcher-light":  { "model": "openai/gpt-6-luna#low" },
+    "implementer-light": { "model": "openai/gpt-6-luna#low" },
+    "researcher":        { "model": "openai/gpt-6.2-sol#medium" },
+    "implementer":       { "model": "openai/gpt-6.2-sol#medium" },
+    "acceptance":        { "model": "openai/gpt-6.2-sol#medium" },
+    "reviewer":          { "model": "openai/gpt-6.2-sol#high" },
+    "architect":         { "model": "openai/gpt-6.3-astra#high" },
+    "implementer-deep":  { "model": "openai/gpt-6.3-astra#high" },
+    "reviewer-deep":     { "model": "openai/gpt-6.3-astra#high" }
+  },
   "mcp": {
     "servers": {
       "playwright": {

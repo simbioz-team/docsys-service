@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "profiles": {
+    "fast": {
+      "minimal": ["openai/gpt-6-luna#low"]
+    },
+    "standard": {
+      "low": ["openai/gpt-6.2-sol#low"],
+      "normal": ["openai/gpt-6.2-sol#medium"]
+    },
+    "advanced": {
+      "normal": ["openai/gpt-6.2-sol#high"],
+      "high": ["openai/gpt-6.3-astra#high"]
+    },
+    "expert": {
+      "high": ["openai/gpt-6.3-astra#high"]
+    }
+  },
+  "limits": { "workers": 4, "writers": 2, "experts": 2, "attempts": 2 }
+}
