@@ -17,7 +17,7 @@ npm --prefix frontend ci --ignore-scripts --no-fund --no-audit
 python3 ../docsys-opencode/scripts/check_docs.py
 python3 ../docsys-opencode/scripts/rebuild_registries.py
 python3 ../muagba-opencode/scripts/setup_state.py --json
-python3 ../muagba-opencode/scripts/check_specs.py
+python3 .opencode/tools/check_specs.py
 python3 ../muagba-opencode/scripts/task_pairs.py specs/001-active-revision/tasks.md T008 T003
 git diff --check
 ./.opencode/check.sh

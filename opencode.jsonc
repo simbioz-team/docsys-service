@@ -153,6 +153,7 @@
     { "action": "shell", "resource": "python3 ../muagba-opencode/scripts/setup_state.py --stage Э*", "effect": "allow" },
     { "action": "shell", "resource": "python3 ../muagba-opencode/scripts/setup_state.py --json", "effect": "allow" },
     { "action": "shell", "resource": "python3 ../muagba-opencode/scripts/check_specs.py", "effect": "allow" },
+    { "action": "shell", "resource": "python3 .opencode/tools/check_specs.py", "effect": "allow" },
     { "action": "shell", "resource": "python3 ../muagba-opencode/scripts/task_pairs.py specs/*", "effect": "allow" },
     { "action": "shell", "resource": "python3 ../muagba-opencode/scripts/task_pairs.py merge *", "effect": "allow" },
     { "action": "shell", "resource": "python3 ../muagba-opencode/scripts/preflight.py", "effect": "allow" },
