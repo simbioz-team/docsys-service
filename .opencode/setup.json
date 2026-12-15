@@ -22,6 +22,14 @@
         "docs/product/mission.md": "6d71ab1b",
         "docs/product/roadmap.md": "cc51df1f"
       }
+    },
+    "const.audit": {
+      "at": "2026-12-15",
+      "note": "Принципы проверены, исправлено форматирование",
+      "fingerprint": {
+        "docs/constitution.md": "ac40154b",
+        "docs/definition-of-done.md": "780eafc9"
+      }
     }
   }
 }
