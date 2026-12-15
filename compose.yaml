@@ -4,10 +4,18 @@ services:
     environment:
       POSTGRES_DB: docsys
       DOCSYS_DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting Docsys}
+      DOCSYS_MIGRATOR_PASSWORD: ${DOCSYS_MIGRATOR_PASSWORD:-}
     entrypoint:
       - /bin/sh
       - -ec
       - |
+        if [ "$$DOCSYS_MIGRATOR_PASSWORD" = "$$DOCSYS_DB_PASSWORD" ]; then
+          echo 'Use separate passwords for the application and migrator' >&2
+          exit 1
+        fi
+        if [ -z "$$DOCSYS_MIGRATOR_PASSWORD" ]; then
+          unset DOCSYS_MIGRATOR_PASSWORD
+        fi
         export POSTGRES_PASSWORD=$$(cat /proc/sys/kernel/random/uuid)
         exec docker-entrypoint.sh postgres
     volumes:
@@ -15,10 +23,28 @@ services:
       - ./deploy/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
     mem_limit: 512m
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "docsys"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "docsys"]
       interval: 3s
       timeout: 3s
       retries: 20
+  # Для нового тома задайте отдельный DOCSYS_MIGRATOR_PASSWORD до старта db.
+  # Одноразовый запуск: docker compose run --build --rm migrator
+  migrator:
+    profiles: [migrations]
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: migrator
+    environment:
+      DOCSYS_MIGRATOR_HOST: db
+      DOCSYS_MIGRATOR_PORT: "5432"
+      DOCSYS_MIGRATOR_DATABASE: docsys
+      DOCSYS_MIGRATOR_USER: docsys_migrator
+      DOCSYS_MIGRATOR_PASSWORD: ${DOCSYS_MIGRATOR_PASSWORD:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 512m
   app:
     build:
       context: .
