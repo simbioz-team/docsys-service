@@ -1,6 +1,6 @@
 # Задачи 001
 
-T001 → T007 → T008 ∥ T003 → T009 → T002 → T004 → T005 → T006.
+T001 → T007 → T008 ∥ T003 → T009 → T010 ∥ T011 → T012 → T013 → T014 ∥ T002 → T004 → T005 → T006.
 
 T001 — изолированная
 инфраструктурная проверка Э7б на основании ADR-022–023, 042.
@@ -13,9 +13,21 @@ T001 — изолированная
   Файлы: pyproject.toml, uv.lock, alembic.ini, src/docsys/storage/migrations/env.py, src/docsys/storage/migrations/script.py.mako, tests/unit/test_migration_env.py
 - [ ] T008 Включить в полный check.sh интеграционные тесты на одноразовой PostgreSQL 17 → реальная проба Alembic проходит, намеренная ошибка теста останавливает прогон. [R7, R9]
   Файлы: .opencode/check.sh, tests/integration/conftest.py, tests/integration/test_migrations.py
-- [ ] T002 Создать схему и проверку полномочий → первый владелец создаётся однократно, наследование, конфликт ролей, доступ к черновикам и отзыв делегирования проверены до Git, RLS ограничивает чужие строки. [R2, R3, R4, R7, R8, R10, R11]
-  Файлы: src/docsys/storage/migrations/versions/, src/docsys/storage/access.py, src/docsys/domain/access.py, src/docsys/api/auth.py, tests/unit/test_access.py, tests/integration/test_access.py, compose.yaml, deploy/init-db.sql, deploy/Dockerfile
-  Миграция: первая схема PostgreSQL
+- [ ] T010 Проверить политику доступа → ближайшее явное решение по действию, приоритет запрета, основная категория, обе ветви наследования, доступ к черновику и пересечение при делегировании проверены без БД. [R3, R4, R8, R10, R11]
+  Файлы: src/docsys/domain/access.py, tests/unit/test_access.py
+  Сущность: permission, role_assignment, delegation
+- [ ] T011 Разделить роли PostgreSQL → мигратор и приложение подключаются отдельно; приложение не владеет таблицами, не обходит RLS и не получает секрет мигратора. [R4, R7, R10]
+  Файлы: deploy/init-db.sql, compose.yaml, deploy/Dockerfile, .dockerignore, tests/integration/conftest.py, tests/integration/test_migrations.py
+- [ ] T012 Создать схему доступа → Alembic с нуля создаёт компании, учётные записи, роли, назначения, области, документы, токены, сессии и делегирование. Межфирменные связи исключены, доступ приложения по умолчанию закрыт. [R4, R7, R8, R10]
+  Файлы: src/docsys/storage/migrations/versions/, tests/integration/test_access_schema.py
+  Миграция: первая схема доступа PostgreSQL
+- [ ] T013 Реализовать идентификацию → проверка пароля, серверной сессии и отдельных токенов; подмена ID не работает, отзыв одного токена не затрагивает второй. [R7, R8]
+  Файлы: src/docsys/api/auth.py, src/docsys/storage/identity.py, tests/integration/test_identity.py
+- [ ] T014 Установить первого владельца → два конкурентных запуска и повтор оставляют одного первого владельца с исходным паролем. [R7]
+  Файлы: src/docsys/storage/bootstrap.py, tests/integration/test_bootstrap.py, compose.yaml, deploy/Dockerfile
+- [ ] T002 Проверить полномочия и RLS → контрольные случаи плана проходят под ролью приложения, отказ до Git и кешей, контекст не переносится между запросами. [R2, R3, R4, R8, R10, R11]
+  Файлы: src/docsys/storage/migrations/versions/, src/docsys/storage/access.py, tests/integration/test_access.py
+  Миграция: политики доступа PostgreSQL
 - [ ] T003 Разобрать Markdown → перенос и переименование сохраняют ID, дубли дают номера строк, ложные заголовки исключены, заявленный статус отделён. [R2, R6]
   Файлы: src/docsys/markdown/importer.py, tests/unit/test_importer.py, pyproject.toml, uv.lock
 - [ ] T009 Сохранить структуру заголовков в списках внутри цитат → `>1234. # B` остаётся заголовком с тем же ID при повторном импорте. [R6]

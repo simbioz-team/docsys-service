@@ -1,7 +1,7 @@
 # Docsys
 
 Самостоятельный сервис проектных знаний для людей и агентов. Исходные
-решения и границы MVP — `specs/design-canvas--docsys.md`, ADR-001–045.
+решения и границы MVP — `specs/design-canvas--docsys.md`, ADR-001–046.
 
 Для локальной разработки расположи `muagba-opencode`, `docsys-opencode`
 и `docsys-service` рядом. Свод для OpenCode — этот файл.
