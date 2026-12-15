@@ -1,0 +1,56 @@
+import asyncio
+
+import httpx
+import pytest
+
+from docsys.api import main
+
+
+@pytest.mark.parametrize(
+    ("postgres", "git", "status", "code"),
+    [
+        (True, True, 200, "installation.ready"),
+        (True, False, 503, "installation.unavailable"),
+        (False, True, 503, "installation.unavailable"),
+        (False, False, 503, "installation.unavailable"),
+    ],
+)
+def test_readiness_requires_both_components(
+    postgres: bool, git: bool, status: int, code: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(main.monitor, "current", main.Health(postgres, git))
+
+    async def request() -> httpx.Response:
+        transport = httpx.ASGITransport(app=main.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.get("/api/health")
+
+    response = asyncio.run(request())
+    assert response.status_code == status
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"postgres": postgres, "git": git, "code": code}
+
+
+def test_new_subscription_and_change_notify_every_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main, "probe", lambda: main.Health(True, True))
+
+    async def scenario() -> None:
+        monitor = main.Monitor()
+        clients = [monitor.events(), monitor.events()]
+        expected = 'data: {"code":"installation.snapshot"}\n\n'
+        for client in clients:
+            assert await anext(client) == expected
+
+        task = asyncio.create_task(monitor.run())
+        try:
+            async with asyncio.timeout(2):
+                for client in clients:
+                    assert await anext(client) == expected
+            assert all(monitor.current)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            for client in clients:
+                await client.aclose()
+
+    asyncio.run(scenario())

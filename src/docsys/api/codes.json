@@ -1,0 +1,26 @@
+[
+  {
+    "id": "installation.ready",
+    "class": "200",
+    "meaning": "PostgreSQL отвечает, Git CLI запускается",
+    "client_action": "Показать готовность компонентов",
+    "state": "active",
+    "added_by": "Э5"
+  },
+  {
+    "id": "installation.unavailable",
+    "class": "503",
+    "meaning": "Готовность всех компонентов не подтверждена",
+    "client_action": "Показать недоступные компоненты и дать повторить проверку",
+    "state": "active",
+    "added_by": "Э5"
+  },
+  {
+    "id": "installation.snapshot",
+    "class": "200",
+    "meaning": "Поток SSE сообщает о наличии снимка состояния установки",
+    "client_action": "Повторно запросить состояние через REST",
+    "state": "active",
+    "added_by": "Э5"
+  }
+]

@@ -1,0 +1,4 @@
+{
+  "registries": ["src/docsys/api/codes.json"],
+  "usage": [{"files": ["src/docsys/api/**/*.py"], "pattern": "\"(installation[.][a-z_]+)\""}]
+}

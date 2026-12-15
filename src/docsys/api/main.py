@@ -1,0 +1,100 @@
+import asyncio
+import subprocess
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+from typing import NamedTuple
+
+import psycopg
+from fastapi import FastAPI, Response
+from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+
+class Health(NamedTuple):
+    postgres: bool
+    git: bool
+
+
+def probe() -> Health:
+    try:
+        with psycopg.connect(connect_timeout=2, options="-c statement_timeout=2000") as db:
+            postgres = db.execute("SELECT 1").fetchone() == (1,)
+    except psycopg.Error:
+        postgres = False
+
+    try:
+        subprocess.run(["git", "--version"], check=True, capture_output=True, timeout=2)
+        git = True
+    except OSError, subprocess.SubprocessError:
+        git = False
+    return Health(postgres, git)
+
+
+class Monitor:
+    """Share one probe across all subscribers, keeping only the latest state."""
+
+    def __init__(self) -> None:
+        self.current = Health(False, False)
+        self.changed = asyncio.Event()
+
+    async def run(self) -> None:
+        while True:
+            result = await asyncio.to_thread(probe)
+            if self.current != result:
+                self.current = result
+                self.changed.set()
+                self.changed = asyncio.Event()
+            await asyncio.sleep(3)
+
+    async def events(self) -> AsyncGenerator[str]:
+        while True:
+            changed = self.changed
+            yield 'data: {"code":"installation.snapshot"}\n\n'
+            while not changed.is_set():
+                try:
+                    await asyncio.wait_for(changed.wait(), timeout=15)
+                except TimeoutError:
+                    yield ": keepalive\n\n"
+
+
+monitor = Monitor()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    task = asyncio.create_task(monitor.run())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+app = FastAPI(title="Docsys", lifespan=lifespan)
+
+
+@app.get("/api/health", responses={503: {"description": "Dependency unavailable"}})
+def health(response: Response) -> dict[str, bool | str]:
+    state = monitor.current
+    response.headers["Cache-Control"] = "no-store"
+    if all(state):
+        code = "installation.ready"
+    else:
+        code = "installation.unavailable"
+        response.status_code = 503
+    return {"code": code, "postgres": state.postgres, "git": state.git}
+
+
+@app.get("/api/events")
+async def events() -> StreamingResponse:
+    return StreamingResponse(
+        monitor.events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+assets = Path(__file__).resolve().parents[3] / "frontend" / "dist"
+app.mount("/", StaticFiles(directory=assets, html=True, check_dir=False))

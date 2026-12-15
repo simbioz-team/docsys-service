@@ -38,6 +38,20 @@
         "docs/tech-stack.md": "10aa29db",
         "docs/structure.md": "36a6655f"
       }
+    },
+    "env.boots": {
+      "at": "2026-12-15",
+      "note": "Приложение запущено через Docker Compose",
+      "fingerprint": {
+        ".opencode/skills": "1222f265"
+      }
+    },
+    "env.browser-works": {
+      "at": "2026-12-15",
+      "note": "Интерфейс Docsys доступен в браузере",
+      "fingerprint": {
+        ".mcp.json": "c915d31d"
+      }
     }
   }
 }

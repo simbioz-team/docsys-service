@@ -1,6 +1,14 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "plugins": ["../muagba-opencode", "../docsys-opencode"],
+  "mcp": {
+    "servers": {
+      "playwright": {
+        "type": "local",
+        "command": ["npx", "--yes", "@playwright/mcp@0.0.87", "--headless", "--isolated", "--browser", "chrome"]
+      }
+    }
+  },
 
   // Права базы для агента. Последнее совпавшее правило выигрывает, поэтому
   // deny идут последними, а исключения из deny (например, .env.example) — ещё

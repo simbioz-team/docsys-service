@@ -1,0 +1,11 @@
+**
+!pyproject.toml
+!uv.lock
+!src/
+!src/**
+!frontend/
+!frontend/src/
+!frontend/src/**
+!frontend/*.json
+!frontend/index.html
+**/__pycache__/
