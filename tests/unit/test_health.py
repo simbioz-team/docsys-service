@@ -1,9 +1,28 @@
 import asyncio
+import json
+from unittest.mock import patch
 
 import httpx
 import pytest
 
 from docsys.api import main
+
+
+def test_monitor_logs_only_initial_state_and_changes(capsys: pytest.CaptureFixture[str]) -> None:
+    down = main.Health(False, False)
+    ready = main.Health(True, True)
+    degraded = main.Health(False, True)
+    with (
+        patch.object(main, "probe", side_effect=[down, ready, ready, degraded, ready]),
+        patch.object(asyncio, "sleep", side_effect=[None] * 4 + [asyncio.CancelledError]),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        asyncio.run(main.Monitor().run())
+
+    assert [json.loads(line) for line in capsys.readouterr().out.splitlines()] == [
+        {"event": "installation.snapshot", "postgres": state.postgres, "git": state.git}
+        for state in (down, ready, degraded, ready)
+    ]
 
 
 @pytest.mark.parametrize(

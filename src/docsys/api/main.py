@@ -1,4 +1,5 @@
 import asyncio
+import json
 import subprocess
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager, suppress
@@ -39,8 +40,17 @@ class Monitor:
         self.changed = asyncio.Event()
 
     async def run(self) -> None:
+        first_probe = True
         while True:
             result = await asyncio.to_thread(probe)
+            if first_probe or self.current != result:
+                event = {
+                    "event": "installation.snapshot",
+                    "postgres": result.postgres,
+                    "git": result.git,
+                }
+                print(json.dumps(event), flush=True)
+                first_probe = False
             if self.current != result:
                 self.current = result
                 self.changed.set()

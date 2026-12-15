@@ -18,4 +18,4 @@ COPY --from=web /frontend/dist/ /app/frontend/dist/
 COPY src/ /app/src/
 ENV PYTHONDONTWRITEBYTECODE=1
 USER 10001:10001
-CMD ["/app/.venv/bin/uvicorn", "docsys.api.main:app", "--app-dir", "src", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["/app/.venv/bin/uvicorn", "docsys.api.main:app", "--app-dir", "src", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
