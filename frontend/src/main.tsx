@@ -22,12 +22,24 @@ async function readHealth({ signal }: { signal: AbortSignal }) {
   if (
     !data ||
     typeof data !== "object" ||
+    !("code" in data) ||
+    typeof data.code !== "string" ||
+    !data.code.trim() ||
     !("postgres" in data) ||
     typeof data.postgres !== "boolean" ||
     !("git" in data) ||
     typeof data.git !== "boolean"
   ) {
     throw new Error("Неверный ответ API");
+  }
+  const ready = response.status === 200;
+  if (
+    ready !== (data.postgres && data.git) ||
+    (data.code === "installation.ready" && !ready) ||
+    (data.code === "installation.unavailable" && ready) ||
+    data.code === "installation.snapshot"
+  ) {
+    throw new Error("Состояние компонентов не согласуется с ответом API");
   }
   return { postgres: data.postgres, git: data.git };
 }
