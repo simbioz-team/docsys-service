@@ -73,32 +73,69 @@ def _blocks(lines: list[str], start: int) -> tuple[dict[int, str], dict[int, int
 
 
 _LIST_MARKER = re.compile(r"(?:[-+*]|[0-9]{1,9}[.)])(?=[ \t])")
+_INDENT = re.compile(r"[ \t]*")
 
 
-def _heading_prefixes(line: str) -> tuple[str, str]:
+def _indent_width(indent: str, column: int) -> int:
+    start = column
+    for char in indent:
+        column += 4 - column % 4 if char == "\t" else 1
+    return column - start
+
+
+def _heading_with_comment_prefix(line: str) -> tuple[str, str]:
     # Маркеры остаются на первой строке элемента, заголовок продолжает его
     # с тем же отступом. Знаки цитирования нужны на обеих строках.
-    end = segment_start = 0
-    continuation: list[str] = []
+    leading = _INDENT.match(line)
+    assert leading is not None
+    end = leading.end()
+    column = _indent_width(leading[0], 0)
+    tab_origin = 0
+    in_continuation = False
+    continuation = [leading[0]]
+    comment_indent: tuple[int, int, int] | None = None
     while True:
-        while end < len(line) and line[end] in " \t>":
-            end += 1
+        is_quote = line.startswith(">", end)
         marker = _LIST_MARKER.match(line, end)
-        if marker is None:
+        if not is_quote and marker is None:
             break
-        continuation.append(line[segment_start:end])
-        if end > 0 and line[end - 1] == ">":
-            # Иначе цитата поглотит первый пробел отступа вместо разделителя.
-            continuation.append(" ")
-        continuation.append(" " * len(marker[0]))
-        end = marker.end()
-        segment_start = end
-    continuation.append(line[segment_start:end])
-    return line[:end], "".join(continuation)
+
+        marker_end = end + 1 if marker is None else marker.end()
+        indent = _INDENT.match(line, marker_end)
+        assert indent is not None
+        marker_width = marker_end - end
+        after_marker = column + marker_width
+        width = _indent_width(indent[0], tab_origin + after_marker)
+        if is_quote:
+            continuation.append(">")
+            continuation.append(" " * width if in_continuation else indent[0])
+            # Вложенная цитата меняет базу TAB. Для извлечения строки HTML
+            # парсер использует уже новую базу и может захватить маркер списка.
+            comment_indent = None
+            if tab_origin % 4 and "\t" in indent[0] and _LIST_MARKER.match(line, indent.end()):
+                comment_indent = (marker_end, indent.end(), width)
+            # Цитата поглощает одну колонку пробела, даже если это часть TAB.
+            separator = int(width > 0)
+            tab_origin = after_marker + separator
+            column = width - separator
+        else:
+            if line[end - 1 : end] == ">":
+                # Иначе цитата поглотит первую колонку отступа списка.
+                continuation.append(" ")
+            continuation.append(" " * (marker_width + width))
+            in_continuation = True
+            column = after_marker + width
+        end = indent.end()
+
+    prefix = line[:end]
+    if comment_indent is not None:
+        start, stop, width = comment_indent
+        prefix = prefix[:start] + " " * width + prefix[stop:]
+    return prefix, "".join(continuation) + line[end:]
 
 
 def import_markdown(source: bytes) -> ImportedMarkdown:
-    """Вставить только недостающие комментарии, сохранив байты остальных строк."""
+    """Вставить недостающие комментарии, сохранив содержимое и структуру Markdown."""
     bom = BOM_UTF8 if source.startswith(BOM_UTF8) else b""
     lines = StringIO(source.decode("utf-8-sig"), newline="").readlines()
     start, declared_status = _frontmatter(lines)
@@ -112,9 +149,8 @@ def import_markdown(source: bytes) -> ImportedMarkdown:
             section_id = comments.get(index - 1)
             if section_id is None:
                 section_id = uuid4().hex
-                prefix, continuation = _heading_prefixes(line)
+                prefix, line = _heading_with_comment_prefix(line)
                 output.append(f"{prefix}<!-- section: {section_id} -->{eol}")
-                line = continuation + line[len(prefix) :]
             sections.append(Section(section_id, headings[index], len(output) + 1))
         output.append(line)
     return ImportedMarkdown(bom + "".join(output).encode("utf-8"), tuple(sections), declared_status)

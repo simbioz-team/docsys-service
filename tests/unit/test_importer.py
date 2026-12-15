@@ -118,6 +118,55 @@ def test_heading_keeps_quoted_list_structure(prefix: str, continuation: str) -> 
     assert import_markdown(result.source) == result
 
 
+@pytest.mark.parametrize(
+    ("prefix", "comment_prefix"),
+    [
+        (">1234.\t", None),
+        ("> 1234.\t", None),
+        (" >\t1234.\t", None),
+        (">1234. \t", None),
+        ("> 1234)\t ", None),
+        (">>+\t", None),
+        ("> \t- \t", None),
+        ("> -\t>1234.\t", None),
+        ("1234.\t>\t-\t", None),
+        (">1234.\t-\t", None),
+        (">\t 12.\t", None),
+        (">\t>\t-\t", ">\t>   -\t"),
+        (">\t> \t1) ", ">\t>   1) "),
+    ],
+)
+def test_heading_keeps_tab_indentation_in_quoted_or_nested_lists(
+    prefix: str, comment_prefix: str | None
+) -> None:
+    parser = MarkdownIt("gfm-like", {"linkify": False})
+    source = f"{prefix}# B  \r\n\r\nText"
+    original_html = parser.render(source)
+    assert "<h1>B</h1>" in original_html
+
+    result = import_markdown(("\ufeff" + source).encode())
+    (section,) = result.sections
+    assert (section.level, section.heading_line) == (1, 2)
+    comment = f"<!-- section: {section.section_id} -->"
+    rendered = parser.render(result.source.decode("utf-8-sig"))
+    assert rendered.count(comment) == 1
+    assert rendered.replace(f"{comment}\n", "") == original_html
+    first, heading, rest = result.source.split(b"\r\n", 2)
+    assert first == f"\ufeff{comment_prefix or prefix}{comment}".encode()
+    assert heading.endswith(b"# B  ")
+    assert rest == b"\r\nText"
+    assert import_markdown(result.source) == result
+
+
+def test_tab_indentation_in_quoted_list_code_does_not_create_section() -> None:
+    source = b"\xef\xbb\xbf>1234.\t    # Code\r\n"
+    parser = MarkdownIt("gfm-like", {"linkify": False})
+    assert "<pre><code> # Code\n</code></pre>" in parser.render(source.decode("utf-8-sig"))
+    result = import_markdown(source)
+    assert result.sections == ()
+    assert result.source == source
+
+
 def test_bom_stays_before_frontmatter() -> None:
     metadata = "\ufeff---\nstatus: active\n# YAML\n---\n"
     result = import_markdown((metadata + "# Heading").encode())
