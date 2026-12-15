@@ -57,6 +57,27 @@
     { "action": "shell", "resource": "./.opencode/land *", "effect": "allow" },
     { "action": "shell", "resource": "./.opencode/heavy-slot -- *", "effect": "allow" },
 
+    // Локальная подготовка дерева и проверки Docsys.
+    { "action": "shell", "resource": "./.opencode/worktree-setup", "effect": "allow" },
+    { "action": "shell", "resource": "git diff --check", "effect": "allow" },
+    { "action": "shell", "resource": "git status", "effect": "allow" },
+    { "action": "shell", "resource": "git merge-base *", "effect": "allow" },
+    { "action": "shell", "resource": "git range-diff *", "effect": "allow" },
+    { "action": "shell", "resource": "uv lock --check", "effect": "allow" },
+    { "action": "shell", "resource": "uv sync --frozen", "effect": "allow" },
+    { "action": "shell", "resource": "uv run --frozen pytest -q tests/unit*", "effect": "allow" },
+    { "action": "shell", "resource": "uv run --frozen ruff check src tests/unit tests/integration", "effect": "allow" },
+    { "action": "shell", "resource": "uv run --frozen ruff format --check src tests/unit tests/integration", "effect": "allow" },
+    { "action": "shell", "resource": "uv run --frozen mypy src tests/unit tests/integration", "effect": "allow" },
+    { "action": "shell", "resource": "npm --prefix frontend ci --ignore-scripts --no-fund --no-audit", "effect": "allow" },
+    { "action": "shell", "resource": "python3 ../docsys-opencode/scripts/rebuild_registries.py", "effect": "allow" },
+    { "action": "shell", "resource": "python3 ../muagba-opencode/scripts/setup_state.py --stage Э*", "effect": "allow" },
+    { "action": "shell", "resource": "python3 ../muagba-opencode/scripts/setup_state.py --json", "effect": "allow" },
+    { "action": "shell", "resource": "python3 ../muagba-opencode/scripts/check_specs.py", "effect": "allow" },
+    { "action": "shell", "resource": "python3 ../muagba-opencode/scripts/task_pairs.py specs/*", "effect": "allow" },
+    { "action": "shell", "resource": "python3 ../muagba-opencode/scripts/task_pairs.py merge *", "effect": "allow" },
+    { "action": "shell", "resource": "python3 ../muagba-opencode/scripts/preflight.py", "effect": "allow" },
+
     // --- ask: обычный push спрашивает человека; main и force — deny ниже ---
     { "action": "shell", "resource": "git push", "effect": "ask" },
     { "action": "shell", "resource": "git push *", "effect": "ask" },

@@ -3,14 +3,26 @@
 # Перед автономной сессией: /muagba-base:preflight покажет, какие из них
 # упрутся в подтверждение человека.
 #
-# <допиши команды проекта>
+./.opencode/worktree-setup
+uv sync --frozen
+uv lock --check
+uv run --frozen pytest -q tests/unit
+uv run --frozen ruff check src tests/unit tests/integration
+uv run --frozen ruff format --check src tests/unit tests/integration
+uv run --frozen mypy src tests/unit tests/integration
+./.opencode/heavy-slot -- uv run --frozen pytest -q tests/integration
+npm --prefix frontend ci --ignore-scripts --no-fund --no-audit
+./.opencode/heavy-slot -- npm --prefix frontend run typecheck
+./.opencode/heavy-slot -- npm --prefix frontend test
+python3 ../docsys-opencode/scripts/check_docs.py
+python3 ../docsys-opencode/scripts/rebuild_registries.py
+python3 ../muagba-opencode/scripts/setup_state.py --json
+python3 ../muagba-opencode/scripts/check_specs.py
+python3 ../muagba-opencode/scripts/task_pairs.py specs/001-active-revision/tasks.md T008 T003
+git diff --check
 ./.opencode/check.sh
 git status --short
 git add -A
 git commit -m "сообщение"
 git worktree list
-git worktree remove .opencode/worktrees/<дерево>
-git branch -d <ветка-дерева>
-git worktree prune
-./.opencode/push-branch
-./.opencode/land develop <ветка>
+./.opencode/land feature/001-active-revision feature/001-import

@@ -1,6 +1,6 @@
 # Задачи 001
 
-T001 → T007 → T008 ∥ T003 → T002 → T004 → T005 → T006.
+T001 → T007 → T008 ∥ T003 → T009 → T002 → T004 → T005 → T006.
 
 T001 — изолированная
 инфраструктурная проверка Э7б на основании ADR-022–023, 042.
@@ -18,6 +18,8 @@ T001 — изолированная
   Миграция: первая схема PostgreSQL
 - [ ] T003 Разобрать Markdown → перенос и переименование сохраняют ID, дубли дают номера строк, ложные заголовки исключены, заявленный статус отделён. [R2, R6]
   Файлы: src/docsys/markdown/importer.py, tests/unit/test_importer.py, pyproject.toml, uv.lock
+- [ ] T009 Сохранить структуру заголовков в списках внутри цитат → `>1234. # B` остаётся заголовком с тем же ID при повторном импорте. [R6]
+  Файлы: src/docsys/markdown/importer.py, tests/unit/test_importer.py
 - [ ] T004 Сохранить черновик и утвердить последнюю редакцию → проверить полный откат по R9 и совместное восстановление Git и БД. [R1, R2, R3, R5, R9, R11]
   Файлы: src/docsys/domain/documents.py, src/docsys/storage/publication.py, src/docsys/search/lexical.py, src/docsys/storage/migrations/versions/, tests/integration/test_publication.py, tests/integration/test_restore.py
   Миграция: редакции, утверждения, связи и индекс
