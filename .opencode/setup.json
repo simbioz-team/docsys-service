@@ -25,18 +25,18 @@
     },
     "const.audit": {
       "at": "2026-12-15",
-      "note": "Принципы проверены, исправлено форматирование",
+      "note": "Владелец подтвердил в сессии 15.12.2026: ADR-045, семь принципов и критерии приёмки функций и MVP",
       "fingerprint": {
-        "docs/constitution.md": "ac40154b",
-        "docs/definition-of-done.md": "780eafc9"
+        "docs/constitution.md": "25533239",
+        "docs/definition-of-done.md": "e4b47d08"
       }
     },
     "stack.audit": {
       "at": "2026-12-15",
-      "note": "Технологический стек и структура согласованы",
+      "note": "Владелец подтвердил в сессии 15.12.2026: Стек и структура: исправление кавычек YAML без изменения выбора",
       "fingerprint": {
-        "docs/tech-stack.md": "10aa29db",
-        "docs/structure.md": "36a6655f"
+        "docs/tech-stack.md": "037a0c07",
+        "docs/structure.md": "80a28c20"
       }
     },
     "env.boots": {
@@ -55,9 +55,38 @@
     },
     "check.red": {
       "at": "2026-12-15",
-      "note": "Намеренная поломка обнаружена, три теста упали",
+      "note": "Владелец подтвердил в сессии 15.12.2026: В изолированной копии 200 вместо 503: три отказа, шаг 9, код 1",
       "fingerprint": {
-        ".opencode/check.sh": "3e604847"
+        ".opencode/check.sh": "cfb59f72"
+      }
+    },
+    "const.enforced": {
+      "at": "2026-12-15",
+      "note": "Владелец подтвердил в сессии 15.12.2026: ADR-045: ограничения среды и наличие проверяемых требований I–VII; продуктовые испытания при сдаче",
+      "fingerprint": {
+        "docs/constitution.md": "25533239",
+        "opencode.jsonc": "a8e5c25d"
+      }
+    },
+    "roles.parallel": {
+      "at": "2026-12-15",
+      "note": "Владелец подтвердил в сессии 15.12.2026: T003 и T008 выполнены параллельно в разных деревьях",
+      "fingerprint": {
+        ".worktreeinclude": "9b7e7105"
+      }
+    },
+    "observe.plugins": {
+      "at": "2026-12-15",
+      "note": "Владелец подтвердил в сессии 15.12.2026: Состав и условия снятия Muagba, Docsys и Playwright сверены в docs/toolchain.md",
+      "fingerprint": {
+        "docs/toolchain.md": "95d40744"
+      }
+    },
+    "dry.passed": {
+      "at": "2026-12-15",
+      "note": "Владелец подтвердил в сессии 15.12.2026: T008 da1bc6b: отдельное дерево, отрицательная проба, ревью, слияние, независимая приёмка PostgreSQL и очистки",
+      "fingerprint": {
+        ".opencode/check.sh": "cfb59f72"
       }
     }
   }
