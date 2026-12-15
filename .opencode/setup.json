@@ -52,6 +52,13 @@
       "fingerprint": {
         ".mcp.json": "c915d31d"
       }
+    },
+    "check.red": {
+      "at": "2026-12-15",
+      "note": "Намеренная поломка обнаружена, три теста упали",
+      "fingerprint": {
+        ".opencode/check.sh": "3e604847"
+      }
     }
   }
 }
