@@ -10,18 +10,22 @@ description: Запустить локальную диагностику Docsys
 владелец по `.env.example`: `POSTGRES_PASSWORD` — пароль роли `docsys`.
 При повторном старте с тем же томом нужен тот же пароль.
 
-Для одноразовой проверки в новой оболочке вместо `.env` можно изолировать
-прогон уникальным именем и паролем, не печатая его:
+Для постоянного локального стенда:
 
 ```bash
-export COMPOSE_PROJECT_NAME="docsys-test-$(openssl rand -hex 6)"
-export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+./.opencode/docsys-local up
+./.opencode/docsys-local port
+./.opencode/docsys-local health
 ```
 
+Для одноразовой проверки передай уникальную метку вторым аргументом
+каждой команды, а пароль задай в окружении, не печатая его. Пароль нельзя
+менять между командами для одной и той же метки.
+
 ```bash
-./.opencode/heavy-slot -- docker compose up --build --wait
-docker compose port app 8000
-curl -fsS "http://$(docker compose port app 8000)/api/health"
+./.opencode/docsys-local up review-t015
+./.opencode/docsys-local port review-t015
+./.opencode/docsys-local health review-t015
 ```
 
 По умолчанию Docker назначает свободный порт на 127.0.0.1. Для фиксированного
@@ -33,20 +37,22 @@ curl -fsS "http://$(docker compose port app 8000)/api/health"
 ## Проверка обновлений
 
 Фикстура — новая пустая БД в отдельном проекте Compose. Первый запуск создаёт
-роль через `deploy/init-db.sql`. Для повторения с чистой БД выбрать новое
-имя проекта. Отключать БД только в своём тестовом экземпляре.
+роль через `deploy/init-db.sql`. Для повторения с чистой БД выбрать новую
+метку. В примере ниже `review-t015` — та же метка, что при запуске.
 
 1. Открыть страницу через Playwright MCP и записать `performance.timeOrigin`.
-2. `docker compose stop db` — дождаться «PostgreSQL: Недоступен» и HTTP 503.
-3. `docker compose start db` — дождаться восстановления обоих компонентов
+2. `./.opencode/docsys-local db-stop review-t015` — дождаться «PostgreSQL: Недоступен» и HTTP 503.
+3. `./.opencode/docsys-local db-start review-t015` — дождаться восстановления обоих компонентов
    и HTTP 200. Не обновлять вкладку: `performance.timeOrigin` не меняется.
 
 ## Логи и остановка
 
 ```bash
-docker compose logs --tail 50 app db
-docker compose down
+./.opencode/docsys-local status
+./.opencode/docsys-local logs
+./.opencode/docsys-local down
 ```
 
-Том БД сохраняется. Для запуска с уже собранным образом без сети использовать
-`docker compose up --no-build --pull never --wait` в том же проекте.
+Для пробы передай её метку и в эти команды. `down` сохраняет том БД.
+Для запуска с уже собранным образом без внешних загрузок используй
+`./.opencode/docsys-local up-offline` с той же меткой, если она была задана.

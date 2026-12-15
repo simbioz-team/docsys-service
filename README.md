@@ -9,12 +9,14 @@
 `POSTGRES_PASSWORD` по образцу `.env.example`. На первой сборке нужен интернет.
 
 ```bash
-./.opencode/heavy-slot -- docker compose up --build --wait
-docker compose port app 8000
+./.opencode/docsys-local up
+./.opencode/docsys-local port
 ```
 
 Откройте показанный адрес с `http://`. Подробности и проверка восстановления
 соединения — в [рецепте запуска](.opencode/skills/run-docsys/SKILL.md).
+`./.opencode/docsys-local status` показывает состояние стенда, `logs` —
+последние строки журнала, `down` — останавливает стенд с сохранением тома.
 
 ## Окружение разработки
 
@@ -47,7 +49,7 @@ pytest, типы TypeScript, сборку Vite и Playwright. Браузерны
 Для проверки старта из уже собранного образа без внешней сети:
 
 ```bash
-DOCSYS_TEST_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q app)")" \
+DOCSYS_TEST_IMAGE="$(./.opencode/docsys-local image)" \
   ./.opencode/heavy-slot -- bash tests/offline-installation.sh
 ```
 

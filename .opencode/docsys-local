@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Управление локальным стендом Docsys через фиксированный Compose-проект.
+set -euo pipefail
+
+usage() {
+  printf 'Использование: %s {up|up-offline|status|port|health|logs|image|down|db-stop|db-start} [метка-пробы]\n' "$0" >&2
+  exit 2
+}
+
+if (( $# < 1 || $# > 2 )); then
+  usage
+fi
+
+action=$1
+probe=${2-}
+if (( $# == 2 )) && [[ ! $probe =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]]; then
+  usage
+fi
+
+case "$action" in
+  up) args=(up --build --wait) ;;
+  up-offline) args=(up --no-build --pull never --wait) ;;
+  status) args=(ps --all) ;;
+  image) args=(ps -q app) ;;
+  port|health) args=(port app 8000) ;;
+  logs) args=(logs --tail 50 app db) ;;
+  down) args=(down) ;;
+  db-stop|db-start)
+    if [[ -z $probe ]]; then
+      printf 'Остановка и запуск БД отдельно доступны только для именованной пробы.\n' >&2
+      exit 2
+    fi
+    args=("${action#db-}" db)
+    ;;
+  *) usage ;;
+esac
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+cd -- "$root"
+
+# Сохраняем имя постоянного стенда в основном checkout. Рабочие деревья
+# получают имя по полному пути, чтобы одноимённые каталоги не делили том.
+if [[ ${root##*/} == docsys-service && -d $root/.git ]]; then
+  project=docsys-service
+else
+  checksum=$(printf '%s' "$root" | cksum)
+  project="docsys-worktree-${checksum%% *}"
+fi
+if [[ -n $probe ]]; then
+  project="$project-probe-$probe"
+fi
+
+# Разрешаем и системный, и rootless Docker, если выбран локальный сокет.
+if [[ -n ${DOCKER_CONTEXT:-} || -z ${DOCKER_HOST:-} ]]; then
+  host=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+else
+  host=$DOCKER_HOST
+fi
+if [[ $host != unix:///* ]]; then
+  printf 'Docsys: ожидается локальный Unix-сокет Docker, проверьте текущий контекст.\n' >&2
+  exit 2
+fi
+unset DOCKER_CONTEXT DOCKER_HOST
+
+docker_local=(docker --host "$host")
+compose=("${docker_local[@]}" compose --project-directory "$root" --file "$root/compose.yaml" --project-name "$project")
+
+owners=$("${docker_local[@]}" ps --all \
+  --filter "label=com.docker.compose.project=$project" \
+  --format '{{.Label "com.docker.compose.project.working_dir"}}')
+while IFS= read -r owner; do
+  if [[ -n $owner && $owner != "$root" ]]; then
+    printf 'Docsys: проект Compose %s используется каталогом %s.\n' "$project" "$owner" >&2
+    exit 2
+  fi
+done <<< "$owners"
+
+case "$action" in
+  up|up-offline)
+    exec "$root/.opencode/heavy-slot" -- "${compose[@]}" "${args[@]}"
+    ;;
+  health)
+    address=$("${compose[@]}" "${args[@]}")
+    if [[ ! $address =~ ^127\.0\.0\.1:[0-9]+$ ]]; then
+      printf 'Docsys: не удалось определить локальный адрес приложения.\n' >&2
+      exit 1
+    fi
+    exec curl --noproxy '*' --max-time 10 -fsS "http://$address/api/health"
+    ;;
+  image)
+    container=$("${compose[@]}" "${args[@]}")
+    if [[ -z $container ]]; then
+      printf 'Docsys: контейнер приложения не запущен.\n' >&2
+      exit 1
+    fi
+    exec "${docker_local[@]}" inspect --format '{{.Config.Image}}' "$container"
+    ;;
+  *)
+    exec "${compose[@]}" "${args[@]}"
+    ;;
+esac
