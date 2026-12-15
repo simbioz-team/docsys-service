@@ -5,7 +5,7 @@
 
 ## Быстрый старт
 
-Для запуска приложения нужны Docker и Compose v2. Задайте в `.env` пароль
+Для этих команд нужны Docker, Compose v2 и Python 3 для `heavy-slot`. Задайте в `.env` пароль
 `POSTGRES_PASSWORD` по образцу `.env.example`. На первой сборке нужен интернет.
 
 ```bash
@@ -27,17 +27,22 @@ docker compose port app 8000
 opencode plugin list
 python3 ../muagba-opencode/scripts/setup_state.py --json
 python3 ../docsys-opencode/scripts/rebuild_registries.py
-./.opencode/check.sh
 ```
 
 Для разработки сервера нужны Python 3.14 и uv. Для интерфейса — Node.js
-24 и npm. Для оценки готовности проекта используйте `setup_state.py`.
+24 и npm. Браузерные тесты используют установленный Google Chrome.
+Для оценки готовности проекта используйте `setup_state.py`.
 
 ```bash
 uv sync --frozen
 npm --prefix frontend ci --no-fund --no-audit
-uv run --frozen pytest -q
+./.opencode/check.sh
 ```
+
+Полный прогон включает проверки документов и кодов ответа, Ruff, mypy,
+pytest, типы TypeScript, сборку Vite и Playwright. Браузерные тесты
+используют тестовый поток событий и ответы API. Проверка с настоящей
+БД описана отдельно в рецепте запуска.
 
 ## Документы
 

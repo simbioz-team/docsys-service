@@ -32,12 +32,12 @@ for f in .env .env.local; do
   fi
 done
 
-# 2. Зависимости — впишите свои. Ставьте, только если их нет или lock-файл
-#    новее установленного: иначе гейт будет ставить их на каждом прогоне.
-#    Общий node_modules между деревьями не делайте: у веток бывают разные
-#    lock-файлы.
-#
-# Примеры:
-#   [ package-lock.json -ot node_modules/.package-lock.json ] || npm ci --no-audit --no-fund
-#   [ uv.lock -ot .venv/pyvenv.cfg ] || uv sync --locked
-#   go mod download
+# 2. uv run --frozen сам готовит .venv, npm run зависимости не ставит.
+# У каждого дерева своя установка. Не исполняем install-скрипты ветки.
+if [ -f frontend/package-lock.json ]; then
+  installed=frontend/node_modules/.package-lock.json
+  if [ ! -f "$installed" ] || [ frontend/package-lock.json -nt "$installed" ] ||
+      [ frontend/package.json -nt "$installed" ]; then
+    npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
+  fi
+fi
