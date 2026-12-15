@@ -13,6 +13,148 @@ from alembic.script import ScriptDirectory
 START_DB = ("up", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "60", "db")
 
 
+def admin(compose: Callable[..., str], sql: str) -> str:
+    return compose(
+        "exec",
+        "-T",
+        "-u",
+        "postgres",
+        "db",
+        "psql",
+        "-XwAt",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-d",
+        "docsys",
+        "-c",
+        sql,
+    )
+
+
+def snapshot(compose: Callable[..., str]) -> str:
+    # Сравниваем и пароли, не выгружая их и проверочные строки из кластера.
+    return admin(
+        compose,
+        """
+        SELECT id FROM public.saved;
+        SELECT md5(r::text) FROM pg_authid r WHERE rolname LIKE 'docsys%' ORDER BY rolname;
+        SELECT nspacl FROM pg_namespace WHERE nspname = 'public';
+        SELECT relowner FROM pg_class WHERE oid = 'public.saved'::regclass;
+        SELECT roleid, member FROM pg_auth_members ORDER BY roleid, member;
+    """,
+    )
+
+
+def test_retry_after_rejected_secrets_on_same_volume(
+    fresh_db: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    good = os.environ["DOCSYS_MIGRATOR_PASSWORD"]
+    monkeypatch.setenv("DOCSYS_MIGRATOR_PASSWORD", good[:-1])
+    with pytest.raises(subprocess.CalledProcessError):
+        fresh_db(*START_DB)
+    fresh_db(
+        "run",
+        "--rm",
+        "--no-deps",
+        "--entrypoint",
+        "sh",
+        "db",
+        "-ec",
+        'test ! -e "$PGDATA/PG_VERSION"',
+    )
+    monkeypatch.setenv("DOCSYS_MIGRATOR_PASSWORD", good)
+    fresh_db(*START_DB)
+    assert (
+        admin(
+            fresh_db, "SELECT count(*) FROM pg_roles WHERE rolname IN ('docsys', 'docsys_migrator')"
+        )
+        == "2"
+    )
+
+
+def test_restart_preserves_separate_logins_and_data(fresh_db: Callable[..., str]) -> None:
+    fresh_db(*START_DB)
+    admin(fresh_db, "CREATE TABLE saved AS SELECT 42 AS id")
+    before = snapshot(fresh_db)
+    fresh_db("stop", "db")
+    fresh_db(*START_DB)
+    assert snapshot(fresh_db) == before
+    for role, key in (
+        ("docsys", "POSTGRES_PASSWORD"),
+        ("docsys_migrator", "DOCSYS_MIGRATOR_PASSWORD"),
+    ):
+        with psycopg.connect(
+            host="127.0.0.1",
+            port=int(fresh_db("port", "db", "5432").split(":")[1]),
+            dbname="docsys",
+            user=role,
+            password=os.environ[key],
+        ) as connection:
+            assert connection.execute("SELECT current_user").fetchone() == (role,)
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "equivalent",
+        "equivalent-changed-env",
+        "missing",
+        "missing-without-env",
+        "ALTER ROLE docsys BYPASSRLS",
+        "GRANT docsys_migrator TO docsys",
+        "ALTER TABLE saved OWNER TO docsys",
+        "REVOKE CREATE ON SCHEMA public FROM docsys_migrator",
+        "wrong-app-secret",
+    ],
+)
+def test_restart_refuses_unsafe_database_without_repair(
+    fresh_db: Callable[..., str], monkeypatch: pytest.MonkeyPatch, damage: str
+) -> None:
+    fresh_db(*START_DB)
+    admin(fresh_db, "CREATE TABLE saved AS SELECT 42 AS id")
+    prefix = os.environ["POSTGRES_PASSWORD"][:-1]
+    if damage.startswith("equivalent"):
+        # Убираем «!» у NFD-пароля: на диске оба входа теперь эквивалентны.
+        # Проверяем и верные пароли, и мнимое исправление только в окружении.
+        fresh_db(
+            "exec",
+            "-T",
+            "-u",
+            "postgres",
+            "db",
+            "bash",
+            "-ec",
+            """export probe="${DOCSYS_MIGRATOR_PASSWORD%!}"
+psql -Xw -v ON_ERROR_STOP=1 -d docsys <<'SQL'
+\\getenv password probe
+ALTER ROLE docsys_migrator PASSWORD :'password';
+SQL""",
+        )
+        suffix = "e\u0301" if damage == "equivalent" else "-new"
+        monkeypatch.setenv("DOCSYS_MIGRATOR_PASSWORD", prefix + suffix)
+    elif damage.startswith("missing"):
+        admin(fresh_db, "DROP OWNED BY docsys_migrator; DROP ROLE docsys_migrator")
+        if damage == "missing-without-env":
+            monkeypatch.delenv("DOCSYS_MIGRATOR_PASSWORD")
+    elif damage == "wrong-app-secret":
+        monkeypatch.setenv("POSTGRES_PASSWORD", prefix + "-new")
+    else:
+        admin(fresh_db, damage)
+    before = snapshot(fresh_db)
+    fresh_db("stop", "db")
+    with pytest.raises(subprocess.CalledProcessError):
+        fresh_db(*START_DB)
+    status = subprocess.check_output(
+        ["docker", "inspect", "-f", "{{.State.Health.Status}}", fresh_db("ps", "-q", "db")],
+        text=True,
+    )
+    assert status.strip() == "unhealthy"
+    fresh_db("exec", "-T", "db", "pg_isready", "-h", "127.0.0.1", "-d", "docsys")
+    assert snapshot(fresh_db) == before
+    if prefix in fresh_db("logs", "--no-color", "db"):
+        pytest.fail("Database restart logged a password")
+
+
 @pytest.mark.parametrize(
     "suffix", ["e\u0301", "\u00adé", "\uff45\u0301"], ids=["nfd", "soft-hyphen", "nfkc"]
 )

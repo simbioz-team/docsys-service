@@ -10,9 +10,9 @@ import pytest
 TEST_DB = """
 services:
   db:
-    volumes:
-      - type: tmpfs
-        target: /var/lib/postgresql/data
+    healthcheck:
+      interval: 1s
+      retries: 8
     ports:
       - "127.0.0.1::5432"
 """
@@ -52,7 +52,8 @@ def _isolated_db() -> Iterator[Callable[..., str]]:
         try:
             yield compose
         finally:
-            compose("down")
+            # Уникальный проект владеет одноразовым томом между запусками db.
+            compose("down", "--volumes")
 
 
 @pytest.fixture

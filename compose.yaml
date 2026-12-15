@@ -5,28 +5,14 @@ services:
       POSTGRES_DB: docsys
       DOCSYS_DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting Docsys}
       DOCSYS_MIGRATOR_PASSWORD: ${DOCSYS_MIGRATOR_PASSWORD:-}
-    entrypoint:
-      - /bin/sh
-      - -ec
-      - |
-        if [ "$$DOCSYS_MIGRATOR_PASSWORD" = "$$DOCSYS_DB_PASSWORD" ]; then
-          echo 'Use separate passwords for the application and migrator' >&2
-          exit 1
-        fi
-        if [ -z "$$DOCSYS_MIGRATOR_PASSWORD" ]; then
-          unset DOCSYS_MIGRATOR_PASSWORD
-        else
-          # Проверка в init-db.sql идёт через сокет временного сервера, не trust.
-          export POSTGRES_INITDB_ARGS='--auth-local=scram-sha-256 --auth-host=scram-sha-256 --lc-messages=C'
-        fi
-        export POSTGRES_PASSWORD=$$(cat /proc/sys/kernel/random/uuid)
-        exec docker-entrypoint.sh postgres
+    entrypoint: [bash, /check-db.sh, start]
     volumes:
       - postgres:/var/lib/postgresql/data
+      - ./deploy/check-db.sh:/check-db.sh:ro
       - ./deploy/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
     mem_limit: 512m
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "docsys"]
+      test: ["CMD", "gosu", "postgres", "bash", "/check-db.sh", "ready"]
       interval: 3s
       timeout: 3s
       retries: 20
