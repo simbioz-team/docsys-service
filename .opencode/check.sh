@@ -74,13 +74,14 @@ if [ -n "${MUAGBA_GATE_EVENT:-}" ] && gate_only docs/ specs/; then
 fi
 
 run uv lock --check
-run uv run --frozen ruff check src tests/unit
-run uv run --frozen ruff format --check src tests/unit
-run uv run --frozen mypy src tests/unit
+run uv run --frozen ruff check src tests/unit tests/integration
+run uv run --frozen ruff format --check src tests/unit tests/integration
+run uv run --frozen mypy src tests/unit tests/integration
 run uv run --frozen pytest -q tests/unit
 run ./.opencode/heavy-slot -- npm --prefix frontend run typecheck
 if [ -n "${MUAGBA_GATE_EVENT:-}" ]; then
   exit 0
 fi
 
+run ./.opencode/heavy-slot -- uv run --frozen pytest -q tests/integration
 run_label "Vite build + Playwright e2e" ./.opencode/heavy-slot -- npm --prefix frontend test
