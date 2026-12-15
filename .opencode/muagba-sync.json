@@ -1,5 +1,5 @@
 {
-  "version": "0.3.4",
+  "version": "0.3.5",
   "written": {
     ".opencode/check-frames.py": "04731dd54e20803826e9fa595fe01b027e0dc53487b88f029b2c22b8c9dff75e",
     ".opencode/check-run.sh": "e975ab678ec92025fede4f4eb83865445fe33da52660f93ac90db57f42cb129e",

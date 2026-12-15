@@ -57,8 +57,8 @@ gate_only() {
   return 0
 }
 
-# До Э11 незаполненные разделы рамок — предупреждения.
-run python3 .opencode/check-frames.py --soft
+run python3 .opencode/check-frames.py
+run python3 .opencode/tools/check_specs.py
 DOCSYS="${DOCSYS_HOME:-}"
 if [ -z "$DOCSYS" ] && [ -s .opencode/docsys-home ]; then
   DOCSYS=$(head -n 1 .opencode/docsys-home)
