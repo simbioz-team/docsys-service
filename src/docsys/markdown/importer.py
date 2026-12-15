@@ -78,16 +78,23 @@ _LIST_MARKER = re.compile(r"(?:[-+*]|[0-9]{1,9}[.)])(?=[ \t])")
 def _heading_prefixes(line: str) -> tuple[str, str]:
     # Маркеры остаются на первой строке элемента, заголовок продолжает его
     # с тем же отступом. Знаки цитирования нужны на обеих строках.
-    end = 0
+    end = segment_start = 0
+    continuation: list[str] = []
     while True:
         while end < len(line) and line[end] in " \t>":
             end += 1
         marker = _LIST_MARKER.match(line, end)
         if marker is None:
             break
+        continuation.append(line[segment_start:end])
+        if end > 0 and line[end - 1] == ">":
+            # Иначе цитата поглотит первый пробел отступа вместо разделителя.
+            continuation.append(" ")
+        continuation.append(" " * len(marker[0]))
         end = marker.end()
-    prefix = line[:end]
-    return prefix, _LIST_MARKER.sub(lambda m: " " * len(m[0]), prefix)
+        segment_start = end
+    continuation.append(line[segment_start:end])
+    return line[:end], "".join(continuation)
 
 
 def import_markdown(source: bytes) -> ImportedMarkdown:

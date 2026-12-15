@@ -93,6 +93,31 @@ def test_heading_keeps_list_structure(source: str) -> None:
     assert import_markdown(result.source) == result
 
 
+@pytest.mark.parametrize(
+    ("prefix", "continuation"),
+    [
+        (">1234. ", ">" + " " * 7),
+        ("> 1234. ", ">" + " " * 7),
+        (">>1234. ", ">>" + " " * 7),
+        ("> - >1234. ", ">   >" + " " * 7),
+        ("- >1. ", "  >" + " " * 4),
+        (">- > 1234. ", ">   >" + " " * 7),
+    ],
+)
+def test_heading_keeps_quoted_list_structure(prefix: str, continuation: str) -> None:
+    parser = MarkdownIt("gfm-like", {"linkify": False})
+    source = f"\ufeff{prefix}# B  \r\n\nText"
+    result = import_markdown(source.encode())
+    (section,) = result.sections
+    assert (section.level, section.heading_line) == (1, 2)
+    comment = f"<!-- section: {section.section_id} -->"
+    rendered = parser.render(result.source.decode("utf-8-sig"))
+    assert rendered.count(comment) == 1
+    assert rendered.replace(f"{comment}\n", "") == parser.render(source.removeprefix("\ufeff"))
+    assert result.source == f"\ufeff{prefix}{comment}\r\n{continuation}# B  \r\n\nText".encode()
+    assert import_markdown(result.source) == result
+
+
 def test_bom_stays_before_frontmatter() -> None:
     metadata = "\ufeff---\nstatus: active\n# YAML\n---\n"
     result = import_markdown((metadata + "# Heading").encode())
