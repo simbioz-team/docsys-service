@@ -147,24 +147,58 @@ def upgrade() -> None:
         )
         op.execute(f"GRANT SELECT {columns} ON public.{table} TO docsys")
 
-    # Общая точка сериализации даже при первом импорте. После ожидания блокировки
-    # читаем права и указатель отдельным запросом с новым снимком READ COMMITTED.
+    # Общая точка сериализации даже при первом импорте. Блокировка документа
+    # не даёт прав на сведения о его редакциях.
     _function(
         "lock_revision(uuid,text)",
-        "TABLE(company_id uuid, project_id uuid, shared_knowledge_id uuid, latest uuid)",
+        "TABLE(company_id uuid, project_id uuid, shared_knowledge_id uuid)",
         """
         BEGIN
+            IF ($2 IN ('edit','approve') AND public.document_allowed($1,$2)
+                AND ($2 <> 'approve' OR public.document_allowed($1,'read_draft'))) IS NOT TRUE THEN
+                RETURN;
+            END IF;
             IF current_setting('transaction_isolation') <> 'read committed' THEN
                 RAISE EXCEPTION 'Publication requires READ COMMITTED';
             END IF;
-            IF $2 NOT IN ('edit','approve') OR NOT public.document_allowed($1,$2) THEN
+            PERFORM FROM public.document WHERE document_id = $1 FOR UPDATE;
+            -- Новый снимок READ COMMITTED после ожидания.
+            RETURN QUERY
+                SELECT d.company_id, d.project_id, d.shared_knowledge_id FROM public.document d
+                WHERE d.document_id = $1 AND public.document_allowed($1,$2)
+                    AND ($2 <> 'approve' OR public.document_allowed($1,'read_draft'));
+        END
+        """,
+    )
+    # Предварительная сверка до обращения к Git. Для известной базы достаточно
+    # совпадения; ID при конфликте выдаём только при праве чтения этой редакции.
+    # Без базы скрытая редакция неотличима от отсутствующей. Окончательная
+    # проверка, в том числе первого импорта, всегда внутри операции записи.
+    _function(
+        "check_revision_base(uuid,text,uuid)",
+        "TABLE(company_id uuid, project_id uuid, shared_knowledge_id uuid, "
+        "matches boolean, current_revision uuid)",
+        """
+        DECLARE d record; latest uuid; visible uuid;
+        BEGIN
+            IF $2 = 'approve' AND public.revision_allowed($1,$3) IS NOT TRUE THEN
                 RETURN;
             END IF;
-            PERFORM FROM public.document WHERE document_id = $1 FOR UPDATE;
-            RETURN QUERY
-                SELECT d.company_id, d.project_id, d.shared_knowledge_id, l.revision_id
-                FROM public.document d LEFT JOIN public.latest_revision l USING (document_id)
-                WHERE d.document_id = $1 AND public.document_allowed($1,$2);
+            SELECT * INTO d FROM public.lock_revision($1,$2);
+            IF NOT FOUND THEN RETURN; END IF;
+            IF $2 = 'approve' AND public.revision_allowed($1,$3) IS NOT TRUE THEN
+                RETURN;
+            END IF;
+            SELECT revision_id INTO latest FROM public.latest_revision WHERE document_id = $1;
+            IF $2 = 'edit' AND latest IS DISTINCT FROM $3
+                AND ($3 IS NOT NULL OR (public.document_allowed($1,'read')
+                                        AND public.document_allowed($1,'read_draft')))
+                AND public.revision_allowed($1,latest) THEN
+                visible := latest;
+            END IF;
+            RETURN QUERY SELECT d.company_id, d.project_id, d.shared_knowledge_id,
+                CASE WHEN $3 IS NULL THEN visible IS NULL ELSE latest IS NOT DISTINCT FROM $3 END,
+                visible;
         END
         """,
     )
@@ -176,7 +210,8 @@ def upgrade() -> None:
         BEGIN
             SELECT * INTO d FROM public.lock_revision($1,'edit');
             IF NOT FOUND THEN RETURN NULL; END IF;
-            IF d.latest IS DISTINCT FROM $2 THEN RETURN false; END IF;
+            IF (SELECT revision_id FROM public.latest_revision WHERE document_id = $1)
+                IS DISTINCT FROM $2 THEN RETURN false; END IF;
             INSERT INTO public.revision
                 (company_id, document_id, revision_id, base_revision_id, project_id,
                  shared_knowledge_id, account_id, declared_status, digest)
@@ -193,13 +228,12 @@ def upgrade() -> None:
         "approve_revision(uuid,uuid,bytea,jsonb,jsonb,jsonb)",
         "boolean",
         """
-        DECLARE d record;
         BEGIN
-            SELECT * INTO d FROM public.lock_revision($1,'approve');
-            IF NOT FOUND OR NOT public.document_allowed($1,'read_draft') THEN RETURN NULL; END IF;
-            IF d.latest IS DISTINCT FROM $2 OR NOT EXISTS (
-                SELECT FROM public.revision WHERE document_id = $1 AND revision_id = $2
-                    AND digest = $3
+            PERFORM FROM public.lock_revision($1,'approve');
+            IF NOT FOUND THEN RETURN NULL; END IF;
+            IF NOT EXISTS (
+                SELECT FROM public.latest_revision JOIN public.revision USING (document_id, revision_id)
+                WHERE document_id = $1 AND revision_id = $2 AND digest = $3
             ) THEN RETURN false; END IF;
             INSERT INTO public.approval (document_id, revision_id, account_id)
                 SELECT $1, $2, account_id FROM public.document_credential
@@ -227,7 +261,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    for function in ("approve_revision", "save_revision", "lock_revision"):
+    for function in ("approve_revision", "save_revision", "check_revision_base", "lock_revision"):
         op.execute(f"DROP FUNCTION public.{function}")
     op.execute("DROP POLICY read_revision ON public.revision")
     op.execute("DROP FUNCTION public.revision_allowed")

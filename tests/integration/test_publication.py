@@ -3,12 +3,14 @@
 import os
 import re
 import secrets
+import subprocess
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 from threading import Barrier
+from time import monotonic
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
@@ -209,6 +211,95 @@ def test_delegated_draft_is_not_delegated_read(
         assert app_db.execute("SELECT revision_id FROM revision").fetchall() == [(b,)]
 
 
+@pytest.mark.parametrize("delegated", [False, True])
+def test_edit_lock_does_not_disclose_revisions(
+    app_db: psycopg.Connection, migrator: psycopg.Connection, git: GitStorage, delegated: bool
+) -> None:
+    editor = Publication(app_db, git, auth_session=EDIT)
+    spy = Mock(wraps=git)
+    if delegated:
+        migrator.execute(
+            "INSERT INTO role_assignment(company_id,account_id,kind,role_id,document_id) "
+            "SELECT company_id,%s,'agent',role_id,%s FROM role WHERE kind='editor'",
+            (AGENT, DOC),
+        )
+        migrator.execute(
+            "INSERT INTO delegation(company_id,agent_id,user_id,document_id,action)"
+            " VALUES (%s,%s,%s,%s,'edit')",
+            (COMPANY, AGENT, EDITOR, DOC),
+        )
+        writer = Publication(app_db, spy, agent_token=TOKEN, user_id=EDITOR)
+    else:
+        migrator.execute(
+            "DELETE FROM permission WHERE action IN ('read','read_draft') "
+            "AND role_id IN (SELECT role_id FROM role WHERE kind='editor')"
+        )
+        writer = Publication(app_db, spy, auth_session=EDIT)
+
+    def lock_result() -> list[tuple[object, ...]]:
+        with document_access(
+            app_db,
+            auth_session=writer.auth_session,
+            agent_token=writer.agent_token,
+            user_id=writer.user_id,
+        ):
+            return app_db.execute("SELECT * FROM lock_revision(%s,'edit')", (DOC,)).fetchall()
+
+    empty = lock_result()
+    assert len(empty) == 1
+    a = editor.save_draft(DOC, A)
+    assert lock_result() == empty
+    Publication(app_db, git, auth_session=APPROVE).approve(DOC, a)
+    assert lock_result() == empty
+    b = editor.replace(DOC, a, B)
+    assert lock_result() == empty
+    with document_access(
+        app_db,
+        auth_session=writer.auth_session,
+        agent_token=writer.agent_token,
+        user_id=writer.user_id,
+    ):
+        for base, matches in ((None, True), (a, False), (b, True)):
+            assert app_db.execute(
+                "SELECT matches,current_revision FROM check_revision_base(%s,'edit',%s)",
+                (DOC, base),
+            ).fetchone() == (matches, None)
+    with pytest.raises(RevisionConflict) as conflict:
+        writer.replace(DOC, a, A)
+    assert conflict.value.current is None
+    assert not spy.mock_calls
+    with pytest.raises(RevisionConflict) as duplicate:
+        writer.save_draft(DOC, A)
+    assert duplicate.value.current is None
+    c = writer.replace(DOC, b, b"# C")
+    with pytest.raises(PermissionError):
+        writer.read(DOC, c)
+    assert migrator.execute(
+        "SELECT base_revision_id FROM revision WHERE revision_id=%s", (c,)
+    ).fetchone() == (b,)
+
+
+@pytest.mark.parametrize("action", [None, "", "read", "unknown", "approve"])
+def test_refused_lock_has_no_side_effects(
+    app_db: psycopg.Connection, migrator: psycopg.Connection, git: GitStorage, action: str | None
+) -> None:
+    with document_access(app_db, auth_session=EDIT):
+        rows = app_db.execute("SELECT * FROM lock_revision(%s,%s)", (DOC, action)).fetchall()
+        with migrator.transaction():
+            migrator.execute("SELECT FROM document WHERE document_id=%s FOR UPDATE NOWAIT", (DOC,))
+        assert not rows
+
+
+def test_approval_lock_requires_draft_access(
+    app_db: psycopg.Connection, migrator: psycopg.Connection, git: GitStorage
+) -> None:
+    migrator.execute("DELETE FROM permission WHERE action='read_draft'")
+    with document_access(app_db, auth_session=APPROVE):
+        assert not app_db.execute("SELECT * FROM lock_revision(%s,'approve')", (DOC,)).fetchall()
+        with migrator.transaction():
+            migrator.execute("SELECT FROM document WHERE document_id=%s FOR UPDATE NOWAIT", (DOC,))
+
+
 def test_pin_without_commit_is_not_a_revision(
     app_db: psycopg.Connection, migrator: psycopg.Connection, git: GitStorage
 ) -> None:
@@ -314,6 +405,67 @@ def test_recheck_before_approval(
     spy.read.assert_called_once()
     assert migrator.execute("SELECT * FROM approval").fetchall() == []
     assert migrator.execute("SELECT * FROM active_revision").fetchall() == []
+
+
+@pytest.mark.parametrize("failure", ["missing", "mismatch", "permission"])
+def test_approval_rechecks_snapshot_after_wait(
+    app_db: psycopg.Connection,
+    migrator: psycopg.Connection,
+    git: GitStorage,
+    postgres_port: int,
+    failure: str,
+) -> None:
+    editor = Publication(app_db, git, auth_session=EDIT)
+    a = editor.save_draft(DOC, A)
+    Publication(app_db, git, auth_session=APPROVE).approve(DOC, a)
+    b = editor.replace(DOC, a, B)
+    spy = Mock(wraps=git)
+    approver = Publication(app_db, spy, auth_session=APPROVE)
+    with connect(postgres_port) as observer, ThreadPoolExecutor(max_workers=1) as pool:
+        observer.execute("LISTEN active_revision")
+        with migrator.transaction():
+            migrator.execute("SELECT FROM document WHERE document_id=%s FOR UPDATE", (DOC,))
+            pending = pool.submit(approver.approve, DOC, b)
+            deadline = monotonic() + 5
+            while not observer.execute(
+                "SELECT 1 WHERE %s = ANY(pg_blocking_pids(%s))",
+                (migrator.info.backend_pid, app_db.info.backend_pid),
+            ).fetchone():
+                assert not pending.done() and monotonic() < deadline
+            if failure == "permission":
+                migrator.execute("DELETE FROM permission WHERE action='approve'")
+            else:
+                # В одноразовом Git снимаем ссылку B либо переводим её на байты A.
+                repo = git.root / str(COMPANY) / f"{PROJECT}.git"
+                ref = f"refs/docsys/{DOC}/{b}"
+                args = ["-d", ref] if failure == "missing" else [ref, f"refs/docsys/{DOC}/{a}"]
+                subprocess.run(["git", "-C", repo, "update-ref", *args], check=True)
+        with pytest.raises(PermissionError if failure == "permission" else StorageError):
+            pending.result(timeout=5)
+        if failure == "permission":
+            spy.read.assert_called_once()
+        assert not list(observer.notifies(timeout=0.1))
+    assert editor.read(DOC).revision_id == a
+    for table in ("approval", "active_revision", "publication_job", "section", "relation", "chunk"):
+        assert migrator.execute(
+            sql.SQL("SELECT DISTINCT revision_id FROM {}").format(sql.Identifier(table))
+        ).fetchall() == [(a,)]
+
+
+def test_approval_sql_checks_latest_and_digest(
+    app_db: psycopg.Connection, migrator: psycopg.Connection, git: GitStorage
+) -> None:
+    editor = Publication(app_db, git, auth_session=EDIT)
+    a = editor.save_draft(DOC, A)
+    b = editor.replace(DOC, a, B)
+    digest_a = sha256(editor.read(DOC, a).source).digest()
+    with document_access(app_db, auth_session=APPROVE):
+        for key in (a, b):
+            assert app_db.execute(
+                "SELECT approve_revision(%s,%s,%s,'[]','[]','[]')", (DOC, key, digest_a)
+            ).fetchone() == (False,)
+    assert not migrator.execute("SELECT FROM approval").fetchall()
+    assert not migrator.execute("SELECT FROM active_revision").fetchall()
 
 
 def test_direct_read_after_move_is_independent_of_index(

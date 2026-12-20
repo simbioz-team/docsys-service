@@ -97,13 +97,7 @@ class Publication:
     def _save(self, document_id: UUID, base: UUID | None, source: bytes) -> UUID:
         with self._access():
             markdown = run_authorized(self.db, document_id, "edit", lambda: import_markdown(source))
-            row = self.db.execute(
-                "SELECT * FROM public.lock_revision(%s,'edit')", (document_id,)
-            ).fetchone()
-            if row is None:
-                raise PermissionError
-            company, project, shared, latest = row
-            check_base(base, latest, lambda key: self._read(document_id, key))
+            company, project, shared = self._lock(document_id, "edit", base)
             revision_id = uuid4()
             storage, branch = self._repository(project, shared)
             keys = (company, branch, document_id, revision_id)
@@ -120,6 +114,18 @@ class Publication:
             run_authorized(self.db, document_id, "edit", lambda: self._check_write(result))
             return revision_id
 
+    def _lock(
+        self, document_id: UUID, action: Action, base: UUID | None
+    ) -> tuple[UUID, UUID | None, UUID | None]:
+        row = self.db.execute(
+            "SELECT * FROM public.check_revision_base(%s,%s,%s)", (document_id, action, base)
+        ).fetchone()
+        if row is None:
+            raise PermissionError
+        company, project, shared, matches, current = row
+        check_base(matches, current, lambda key: self._read(document_id, key))
+        return company, project, shared
+
     def approve(self, document_id: UUID, revision_id: UUID) -> None:
         with self._access():
             revision = run_authorized(
@@ -129,8 +135,14 @@ class Publication:
             if markdown.source != revision.source:
                 raise StorageError
             chunks, relations = index(markdown)
-            # Только теперь блокируем документ: за время проверки Git и разбора
-            # могла появиться новая редакция или измениться полномочия.
+            # Не держим блокировку при разборе. После ожидания сверяем базу,
+            # права и точные байты, из которых получили разделы, связи и индекс.
+            self._lock(document_id, "approve", revision_id)
+            locked = run_authorized(
+                self.db, document_id, "approve", lambda: self._read(document_id, revision_id)
+            )
+            if locked.source != revision.source:
+                raise StorageError
             result = run_authorized(
                 self.db,
                 document_id,

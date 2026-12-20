@@ -18,8 +18,8 @@ class RevisionConflict(Exception):
         super().__init__("Конфликт редакций")
 
 
-def check_base(base: UUID | None, latest: UUID | None, read: Callable[[UUID], Revision]) -> None:
-    if latest == base:
+def check_base(matches: bool, latest: UUID | None, read: Callable[[UUID], Revision]) -> None:
+    if matches:
         return
     current = None
     if latest is not None:
