@@ -25,12 +25,30 @@ services:
       context: .
       dockerfile: deploy/Dockerfile
       target: migrator
-    environment:
+    environment: &migration_environment
       DOCSYS_MIGRATOR_HOST: db
       DOCSYS_MIGRATOR_PORT: "5432"
       DOCSYS_MIGRATOR_DATABASE: docsys
       DOCSYS_MIGRATOR_USER: docsys_migrator
       DOCSYS_MIGRATOR_PASSWORD: ${DOCSYS_MIGRATOR_PASSWORD:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 512m
+  # После migrator задайте DOCSYS_OWNER_LOGIN и DOCSYS_OWNER_PASSWORD_FILE
+  # (путь вне репозитория, одна строка UTF-8, права 0400 или 0600).
+  # От владельца файла: docker compose run --build --rm --user "$(id -u)" bootstrap
+  bootstrap:
+    profiles: [bootstrap]
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: bootstrap
+    environment:
+      <<: *migration_environment
+      DOCSYS_OWNER_LOGIN: ${DOCSYS_OWNER_LOGIN:-}
+    secrets:
+      - owner_password
     depends_on:
       db:
         condition: service_healthy
@@ -60,3 +78,7 @@ services:
 volumes:
   postgres:
   readiness:
+secrets:
+  owner_password:
+    # Без файла по-прежнему доступны диагностика и отдельный запуск миграций.
+    file: ${DOCSYS_OWNER_PASSWORD_FILE:-/dev/null}

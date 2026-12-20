@@ -14,6 +14,10 @@ COPY alembic.ini ./
 ENV PYTHONPATH=/app/src
 CMD ["/app/.venv/bin/alembic", "upgrade", "head"]
 
+FROM server AS bootstrap
+ENV PYTHONPATH=/app/src
+CMD ["/app/.venv/bin/python", "-m", "docsys.storage.bootstrap"]
+
 FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS web
 WORKDIR /frontend
 COPY frontend/package*.json ./
