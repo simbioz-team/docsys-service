@@ -1,11 +1,11 @@
 {
-  "version": "0.4.0",
+  "version": "0.5.0",
   "written": {
     ".opencode/check-frames.py": "04731dd54e20803826e9fa595fe01b027e0dc53487b88f029b2c22b8c9dff75e",
     ".opencode/check-run.sh": "e975ab678ec92025fede4f4eb83865445fe33da52660f93ac90db57f42cb129e",
     ".opencode/check-codes.py": "4a73c49d05fb1491f43c7f2ad4b5bf2cc3f1cc3c9d28b3f21218d46c32b0c8f6",
     ".opencode/guards": "b84ce5d524b6221b23ae60e658032d5fc0d3c37b93e35e0765686e6696deb83e",
-    ".opencode/opencode-night": "9144ccd2e49215bdeb5a7bc32f6c8577e8aef4c56c6498453a6f84f229e2a3cd",
+    ".opencode/opencode-night": "73c7824e56d5b33f9c581ce2fd8d636e18a915628eea593b911068e6c46ff080",
     ".opencode/push-branch": "b9b6539e8bbba503ab9ba6d7ef291dbce61f0e7974ecc036efaa3099f4286dde",
     ".opencode/land": "1004d6b1413b79b25d0a6e36c6702da9fc8a5cce987c18c6a23a50d534abe409",
     ".opencode/plugin-root": "19b84621290034bb08ef6b1e00e134e639c0e7d974acc4d5a20d0954a874b3cf",
