@@ -22,5 +22,29 @@
     "client_action": "Повторно запросить состояние через REST",
     "state": "active",
     "added_by": "Э5"
+  },
+  {
+    "id": "auth.signed_in",
+    "class": "200",
+    "meaning": "Сессия входа сохранена, браузеру выдана HttpOnly cookie",
+    "client_action": "Продолжить работу с серверной сессией",
+    "state": "active",
+    "added_by": "001-T013"
+  },
+  {
+    "id": "auth.denied",
+    "class": "401",
+    "meaning": "Учётная запись не подтверждена",
+    "client_action": "Предложить проверить логин и пароль",
+    "state": "active",
+    "added_by": "001-T013"
+  },
+  {
+    "id": "auth.unavailable",
+    "class": "503",
+    "meaning": "Не удалось выполнить вход из-за ошибки хранилища",
+    "client_action": "Предложить повторить вход позже",
+    "state": "active",
+    "added_by": "001-T013"
   }
 ]
