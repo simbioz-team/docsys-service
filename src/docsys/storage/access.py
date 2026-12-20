@@ -7,7 +7,9 @@ from typing import Literal
 from uuid import UUID
 
 import psycopg
+from psycopg.rows import dict_row
 
+from docsys.domain import access as policy
 from docsys.domain.access import Account, Action
 from docsys.storage.identity import hash_agent_token
 
@@ -44,11 +46,58 @@ def document_access(
         yield Account(row[0], row[1], kind)
 
 
+def _allows(db: psycopg.Connection, document_id: UUID, action: Action) -> bool:
+    # Функция выдаёт факты только при положительном document_allowed в том же
+    # запросе. Не переносим ни факты, ни решение между вызовами операции.
+    with db.cursor(row_factory=dict_row) as cursor:
+        rows = cursor.execute(
+            "SELECT * FROM public.document_access_facts(%s, %s)", (document_id, action)
+        ).fetchall()
+    if not rows:
+        return False
+
+    context = rows[0]
+    company = context["company_id"]
+    account = Account(company, context["account_id"], context["kind"])
+    user = Account(company, context["user_id"], "user") if context["user_id"] else None
+    branch: policy.Branch = (
+        ("project", context["project_id"])
+        if context["project_id"] is not None
+        else ("shared_knowledge", context["shared_knowledge_id"])
+    )
+    document = policy.Document(company, document_id, branch, context["primary_category_id"])
+    assignments = []
+    for row in rows:
+        subject = account if row["assigned_to"] == account.account_id else user
+        if subject is None or subject.account_id != row["assigned_to"]:
+            return False
+        scope: policy.Scope = (row["scope_kind"], row["scope_id"])
+        permissions: set[policy.Permission] = set()
+        if row["decision"] is not None:
+            permissions.add((action, row["decision"]))
+        if row["read_decision"] is not None:
+            permissions.add(("read", row["read_decision"]))
+        assignments.append(
+            policy.RoleAssignment(
+                subject, scope, row["role_kind"] or row["custom_role_id"], frozenset(permissions)
+            )
+        )
+
+    if user is None:
+        return policy.allows(account, document, action, tuple(assignments))
+    delegated = context["delegated_action"]
+    delegation = (
+        policy.Delegation(account, user, document_id, frozenset({delegated}))
+        if delegated is not None
+        else None
+    )
+    return policy.allows_delegated(account, user, document, action, tuple(assignments), delegation)
+
+
 def run_authorized[T](
     db: psycopg.Connection, document_id: UUID, action: Action, operation: Callable[[], T]
 ) -> T:
     """Вызывать внутри document_access. Даже чтение кеша — только в operation."""
-    row = db.execute("SELECT public.document_allowed(%s, %s)", (document_id, action)).fetchone()
-    if row != (True,):
+    if not _allows(db, document_id, action):
         raise PermissionError
     return operation()

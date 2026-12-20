@@ -15,9 +15,15 @@ from fastapi.testclient import TestClient
 from psycopg import sql
 
 from docsys.api.main import app
-from docsys.domain.access import Account, Action, Document, Role, RoleAssignment, allows
+from docsys.domain import access as policy
+from docsys.domain.access import Account, Action, Delegation, Document, Role, RoleAssignment, allows
 from docsys.storage.access import document_access, run_authorized
-from docsys.storage.identity import hash_agent_token, hash_password
+from docsys.storage.identity import (
+    find_agent_token,
+    find_auth_session,
+    hash_agent_token,
+    hash_password,
+)
 
 COMPANY, OTHER = uuid4(), uuid4()
 USER, AGENT, SECOND = uuid4(), uuid4(), uuid4()
@@ -33,7 +39,7 @@ def schema(migrator: psycopg.Connection) -> None:
 
 
 @pytest.fixture
-def company(migrator: psycopg.Connection) -> Iterator[psycopg.Connection]:
+def data(migrator: psycopg.Connection) -> Iterator[psycopg.Connection]:
     db = migrator
     with db.transaction():
         db.execute("INSERT INTO company VALUES (%s)", (COMPANY,))
@@ -67,31 +73,32 @@ def company(migrator: psycopg.Connection) -> Iterator[psycopg.Connection]:
     try:
         yield db
     finally:
-        with db.transaction():
-            for table in (
-                "delegation",
-                "role_assignment",
-                "permission",
-                "role",
-                "document",
-                "category",
-                "shared_knowledge",
-                "project",
-                "agent_token",
-                "auth_session",
-                "account",
-                "company",
-            ):
-                db.execute(
-                    sql.SQL("DELETE FROM {} WHERE company_id IN (%s,%s)").format(
-                        sql.Identifier(table)
-                    ),
-                    (COMPANY, OTHER),
-                )
+        clear_data(db)
 
 
-@pytest.fixture
-def data(company: psycopg.Connection) -> psycopg.Connection:
+def clear_data(db: psycopg.Connection) -> None:
+    with db.transaction():
+        for table in (
+            "delegation",
+            "role_assignment",
+            "permission",
+            "role",
+            "document",
+            "category",
+            "shared_knowledge",
+            "project",
+            "agent_token",
+            "auth_session",
+            "account",
+            "company",
+        ):
+            db.execute(
+                sql.SQL("DELETE FROM {} WHERE company_id IN (%s,%s)").format(sql.Identifier(table)),
+                (COMPANY, OTHER),
+            )
+
+
+def add_other_company(company: psycopg.Connection) -> None:
     with company.transaction():
         company.execute("INSERT INTO company VALUES (%s)", (OTHER,))
         company.execute("INSERT INTO account VALUES (%s,%s,'agent',NULL,NULL)", (OTHER, SECOND))
@@ -105,7 +112,6 @@ def data(company: psycopg.Connection) -> psycopg.Connection:
             (OTHER, FOREIGN, SHARED_OTHER),
         )
         assign(company, SECOND, OTHER, "read")
-    return company
 
 
 def assign(
@@ -164,19 +170,23 @@ def check(db: psycopg.Connection, doc: UUID, action: Action, expected: bool) -> 
             run_authorized(db, doc, action, load)
         cache.assert_not_called()
         git.assert_not_called()
+        facts = db.execute(
+            "SELECT * FROM public.document_access_facts(%s, %s)", (doc, action)
+        ).fetchall()
+        assert facts == []
 
 
 def test_http_session_opens_only_assigned_document(
-    company: psycopg.Connection,
+    data: psycopg.Connection,
     app_db: psycopg.Connection,
     postgres_port: int,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     password = secrets.token_urlsafe(32)
-    company.execute(
+    data.execute(
         "UPDATE account SET password_hash=%s WHERE account_id=%s", (hash_password(password), USER)
     )
-    assign(company, USER, DOC, "read")
+    assign(data, USER, DOC, "read")
     monkeypatch.setenv("PGHOST", "127.0.0.1")
     monkeypatch.setenv("PGPORT", str(postgres_port))
     monkeypatch.setenv("PGDATABASE", "docsys")
@@ -215,13 +225,16 @@ def test_only_policy_inputs_are_accessible_to_app(app_db: psycopg.Connection) ->
         "SELECT proname, has_function_privilege('public', oid, 'EXECUTE'), "
         "has_function_privilege(oid, 'EXECUTE') FROM pg_proc "
         "WHERE pronamespace='public'::regnamespace AND proname IN "
-        "('account_allows','bind_document_access','clear_document_context','document_allowed') "
+        "('account_allows','bind_document_access','clear_document_context','document_allowed',"
+        "'document_access_facts','resolve_document_credential') "
         "ORDER BY proname"
     ).fetchall() == [
         ("account_allows", False, False),
         ("bind_document_access", False, True),
         ("clear_document_context", False, False),
+        ("document_access_facts", False, True),
         ("document_allowed", False, True),
+        ("resolve_document_credential", False, False),
     ]
 
 
@@ -320,6 +333,18 @@ def test_draft_matches_domain_policy(
         check(app_db, DOC, "read_draft", False)
 
 
+def test_draft_role_and_permissions_can_come_from_different_assignments(
+    data: psycopg.Connection, app_db: psycopg.Connection
+) -> None:
+    assign(data, USER, COMPANY, "read")
+    assign(data, USER, PROJECT, "read_draft")
+    with document_access(app_db, auth_session=SESSION):
+        check(app_db, DOC, "read_draft", False)
+        assign(data, USER, DOC, role="editor")
+        check(app_db, DOC, "read_draft", True)
+        check(app_db, NEIGHBOUR, "read_draft", False)
+
+
 @pytest.mark.parametrize("remove", ["agent", "user", "delegation"])
 def test_delegation_rechecks_the_intersection(
     data: psycopg.Connection,
@@ -353,6 +378,117 @@ def test_delegation_rechecks_the_intersection(
         check(app_db, DOC, "read", remove != "agent")
 
 
+@pytest.mark.parametrize("delegated", [False, True])
+def test_domain_decides_on_current_scoped_facts_before_operation(
+    data: psycopg.Connection,
+    app_db: psycopg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    delegated: bool,
+) -> None:
+    agent = Account(COMPANY, AGENT, "agent")
+    user = Account(COMPANY, USER, "user")
+    document = Document(COMPANY, DOC, ("project", PROJECT), CATEGORY)
+    role = uuid4()
+    assign(data, AGENT, CATEGORY, "read", "edit", role=role)
+    assign(data, AGENT, SHARED, "read")
+    assign(data, USER, PROJECT, "read", role="reader")
+    data.execute(
+        "INSERT INTO delegation (company_id,agent_id,user_id,document_id,action) "
+        "VALUES (%s,%s,%s,%s,'read')",
+        (COMPANY, AGENT, USER, DOC),
+    )
+    name = "allows_delegated" if delegated else "allows"
+    decision = Mock(wraps=getattr(policy, name))
+    monkeypatch.setattr(policy, name, decision)
+    expected = {RoleAssignment(agent, ("category", CATEGORY), role, frozenset({("read", "allow")}))}
+
+    def operation() -> None:
+        decision.assert_called_once()
+        if delegated:
+            expected.add(
+                RoleAssignment(user, ("project", PROJECT), "reader", frozenset({("read", "allow")}))
+            )
+            a, u, doc, action, assignments, delegation = decision.call_args.args
+            assert (a, u, doc, action) == (agent, user, document, "read")
+            assert delegation == Delegation(agent, user, DOC, frozenset({"read"}))
+        else:
+            a, doc, action, assignments = decision.call_args.args
+            assert (a, doc, action) == (agent, document, "read")
+        assert set(assignments) == expected
+
+    with document_access(app_db, agent_token=TOKEN, user_id=USER if delegated else None):
+        run_authorized(app_db, DOC, "read", operation)
+
+
+@pytest.mark.parametrize("agent", [True, False])
+@pytest.mark.parametrize("path", ["rls", "operation"])
+def test_second_company_invalidates_bound_credential(
+    data: psycopg.Connection, app_db: psycopg.Connection, agent: bool, path: str
+) -> None:
+    assign(data, AGENT if agent else USER, DOC, "read")
+    session, token = (None, TOKEN) if agent else (SESSION, None)
+    with document_access(app_db, auth_session=session, agent_token=token):
+        assert visible(app_db) == {DOC}
+        check(app_db, DOC, "read", True)
+        add_other_company(data)
+        assert find_auth_session(app_db, SESSION) is None
+        assert find_agent_token(app_db, TOKEN) is None
+        if path == "rls":
+            assert visible(app_db) == set()
+        else:
+            check(app_db, DOC, "read", False)
+            check(app_db, FOREIGN, "read", False)
+
+
+@pytest.mark.parametrize("companies", [0, 2])
+@pytest.mark.parametrize(
+    ("session", "token"),
+    [(SESSION, None), (None, TOKEN), (None, SECOND_TOKEN)],
+    ids=["session", "token", "other_token"],
+)
+def test_bind_requires_exactly_one_company(
+    data: psycopg.Connection,
+    app_db: psycopg.Connection,
+    companies: int,
+    session: str | None,
+    token: str | None,
+) -> None:
+    if companies:
+        add_other_company(data)
+    else:
+        clear_data(data)
+    if token:
+        assert find_agent_token(app_db, token) is None
+    else:
+        assert find_auth_session(app_db, SESSION) is None
+    with (
+        pytest.raises(PermissionError),
+        document_access(app_db, auth_session=session, agent_token=token),
+    ):
+        pytest.fail("При неоднозначной установке удостоверение недействительно")
+    assert visible(app_db) == set()
+    assert data.execute("SELECT FROM document_context").fetchall() == []
+
+
+def test_company_assignments_do_not_cross_company_boundaries(
+    data: psycopg.Connection, app_db: psycopg.Connection
+) -> None:
+    assign(data, USER, COMPANY, "read")
+    add_other_company(data)
+    # У приложения при двух компаниях вход закрыт. Отдельно проверяем
+    # настоящую внутреннюю SQL-политику без предоставления её роли docsys.
+    for company, account, own, other in (
+        (COMPANY, USER, DOC, FOREIGN),
+        (OTHER, SECOND, FOREIGN, DOC),
+    ):
+        assert data.execute(
+            "SELECT account_allows(%s,%s,%s,'read'), account_allows(%s,%s,%s,'read')",
+            (company, account, own, company, account, other),
+        ).fetchone() == (True, False)
+    assert visible(app_db) == set()
+    check(app_db, FOREIGN, "read", False)
+
+
 @pytest.mark.parametrize("rollback", [True, False])
 def test_connection_reuse_does_not_inherit_the_previous_subject(
     data: psycopg.Connection,
@@ -365,7 +501,17 @@ def test_connection_reuse_does_not_inherit_the_previous_subject(
         if rollback:
             raise psycopg.Rollback()
     assert visible(app_db) == set()
+    check(app_db, DOC, "read", False)
     assert data.execute("SELECT FROM document_context").fetchall() == []
+    assign(data, AGENT, SHARED, "read")
+    with document_access(app_db, agent_token=TOKEN) as account:
+        assert account == Account(COMPANY, AGENT, "agent")
+        assert visible(app_db) == {COMMON}
+        check(app_db, DOC, "read", False)
+        check(app_db, COMMON, "read", True)
+    # Меняем одноразовые данные, не соединение и не правило одной компании.
+    clear_data(data)
+    add_other_company(data)
     with document_access(app_db, agent_token=SECOND_TOKEN) as account:
         assert account == Account(OTHER, SECOND, "agent")
         assert visible(app_db) == {FOREIGN}
@@ -380,7 +526,7 @@ def test_savepoint_cannot_bind_a_request_to_an_outer_transaction(
     app_db: psycopg.Connection,
 ) -> None:
     with app_db.transaction():
-        with pytest.raises(RuntimeError), document_access(app_db, agent_token=SECOND_TOKEN):
+        with pytest.raises(RuntimeError), document_access(app_db, agent_token=TOKEN):
             pytest.fail("Контекст не должен жить дольше запроса")
         assert visible(app_db) == set()
 
@@ -392,11 +538,20 @@ def test_credential_is_required_and_revocation_takes_effect(
     agent: bool,
 ) -> None:
     assign(data, AGENT if agent else USER, COMPANY, "read")
+    data.execute(
+        "INSERT INTO agent_token (company_id,account_id,agent_token_hash) VALUES (%s,%s,%s)",
+        (COMPANY, AGENT, hash_agent_token(SECOND_TOKEN)),
+    )
+    if not agent:
+        assign(data, AGENT, COMPANY, "read")
     session, token = (None, TOKEN) if agent else (SESSION, None)
     with document_access(app_db, auth_session=session, agent_token=token):
         check(app_db, DOC, "read", True)
         if agent:
-            data.execute("UPDATE agent_token SET revoked_at=now() WHERE account_id=%s", (AGENT,))
+            data.execute(
+                "UPDATE agent_token SET revoked_at=now() WHERE agent_token_hash=%s",
+                (hash_agent_token(TOKEN),),
+            )
         else:
             data.execute("UPDATE auth_session SET revoked_at=now() WHERE account_id=%s", (USER,))
         assert visible(app_db) == set()
@@ -407,7 +562,8 @@ def test_credential_is_required_and_revocation_takes_effect(
     ):
         pytest.fail("Отозванное удостоверение")
     with document_access(app_db, agent_token=SECOND_TOKEN):
-        assert visible(app_db) == {FOREIGN}
+        assert visible(app_db) == {DOC, NEIGHBOUR, COMMON}
+        check(app_db, DOC, "read", True)
 
 
 @pytest.mark.parametrize(
@@ -416,7 +572,7 @@ def test_credential_is_required_and_revocation_takes_effect(
         (None, None, None),
         (str(USER), None, None),
         (None, str(SECOND), None),
-        (SECOND_TOKEN, None, None),
+        (TOKEN, None, None),
         (SESSION, TOKEN, None),
         (SESSION, None, USER),
     ],

@@ -37,15 +37,25 @@ def upgrade() -> None:
         EXECUTE FUNCTION public.clear_document_context()
     """)
 
-    # В отличие от входа по логину, удостоверение однозначно задаёт компанию.
-    # Сверяем его и при привязке, и при каждом решении (включая отзыв).
+    # И привязка, и каждое решение используют идентификацию T013, включая
+    # проверку единственной компании. Тип удостоверения выбирает ровно один путь.
+    op.execute("""
+        CREATE FUNCTION public.resolve_document_credential(text, bytea)
+        RETURNS TABLE(company_id uuid, account_id uuid)
+        LANGUAGE sql STABLE STRICT SET search_path = pg_catalog, pg_temp AS $$
+            SELECT * FROM public.find_auth_session($2) WHERE $1 = 'user'
+            UNION ALL
+            SELECT * FROM public.find_agent_token($2) WHERE $1 = 'agent'
+        $$
+    """)
+    op.execute("REVOKE ALL ON FUNCTION public.resolve_document_credential(text, bytea) FROM PUBLIC")
     op.execute("""
         CREATE VIEW public.document_credential AS
-        SELECT company_id, account_id, kind, auth_session_hash AS credential_hash
-        FROM public.auth_session WHERE revoked_at IS NULL
-        UNION ALL
-        SELECT company_id, account_id, kind, agent_token_hash
-        FROM public.agent_token WHERE revoked_at IS NULL
+        SELECT c.company_id, c.account_id, c.user_id
+        FROM public.document_context c
+        JOIN public.resolve_document_credential(c.kind, c.credential_hash)
+            USING (company_id, account_id)
+        WHERE c.transaction_id = pg_current_xact_id_if_assigned()
     """)
     op.execute("REVOKE ALL ON public.document_credential FROM PUBLIC, docsys")
     op.execute("""
@@ -53,9 +63,9 @@ def upgrade() -> None:
         RETURNS TABLE(company_id uuid, account_id uuid)
         LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
             INSERT INTO public.document_context AS c
-            SELECT pg_current_xact_id(), company_id, account_id, kind, credential_hash, $3
-            FROM public.document_credential
-            WHERE kind = $1 AND credential_hash = $2 AND ($3 IS NULL OR kind = 'agent')
+            SELECT pg_current_xact_id(), company_id, account_id, $1, $2, $3
+            FROM public.resolve_document_credential($1, $2)
+            WHERE $3 IS NULL OR $1 = 'agent'
             RETURNING c.company_id, c.account_id
         $$
     """)
@@ -99,10 +109,8 @@ def upgrade() -> None:
         CREATE FUNCTION public.document_allowed(uuid, text) RETURNS boolean
         LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
             SELECT EXISTS (
-                SELECT FROM public.document_context c
-                JOIN public.document_credential USING (company_id, account_id, kind, credential_hash)
-                WHERE c.transaction_id = pg_current_xact_id_if_assigned()
-                  AND public.account_allows(c.company_id, c.account_id, $1, $2)
+                SELECT FROM public.document_credential c
+                WHERE public.account_allows(c.company_id, c.account_id, $1, $2)
                   AND (c.user_id IS NULL OR (
                       EXISTS (SELECT FROM public.delegation d
                               WHERE d.company_id = c.company_id AND d.agent_id = c.account_id
@@ -120,13 +128,60 @@ def upgrade() -> None:
     """)
     op.execute("GRANT SELECT (document_id) ON public.document TO docsys")
 
+    # Не открываем назначения даже для проверки в Python, пока независимая
+    # проверка RLS не разрешила именно это действие. Один снимок с фактами.
+    op.execute("""
+        CREATE FUNCTION public.document_access_facts(uuid, text)
+        RETURNS TABLE (
+            company_id uuid, account_id uuid, kind text, user_id uuid, delegated_action text,
+            project_id uuid, shared_knowledge_id uuid, primary_category_id uuid,
+            assigned_to uuid, scope_kind text, scope_id uuid,
+            role_kind text, custom_role_id uuid, decision text, read_decision text
+        )
+        LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+            SELECT c.company_id, c.account_id, c.kind, c.user_id, g.action,
+                   d.project_id, d.shared_knowledge_id, d.primary_category_id,
+                   a.account_id,
+                   CASE WHEN a.document_id IS NOT NULL THEN 'document'
+                        WHEN a.category_id IS NOT NULL THEN 'category'
+                        WHEN a.project_id IS NOT NULL THEN 'project'
+                        WHEN a.shared_knowledge_id IS NOT NULL THEN 'shared_knowledge'
+                        ELSE 'company' END,
+                   coalesce(a.document_id, a.category_id, a.project_id,
+                            a.shared_knowledge_id, a.scope_company_id),
+                   r.kind, CASE WHEN r.kind IS NULL THEN r.role_id END, p.decision, rd.decision
+            FROM public.document_context c
+            JOIN public.document d ON d.company_id = c.company_id AND d.document_id = $1
+            LEFT JOIN public.delegation g ON g.company_id = c.company_id
+                AND g.agent_id = c.account_id AND g.user_id = c.user_id
+                AND g.document_id = d.document_id AND g.action = $2
+            JOIN public.role_assignment a ON a.company_id = c.company_id
+                AND a.account_id IN (c.account_id, g.user_id)
+                AND (a.document_id = d.document_id OR a.category_id = d.primary_category_id
+                     OR a.project_id = d.project_id OR a.shared_knowledge_id = d.shared_knowledge_id
+                     OR a.scope_company_id = d.company_id)
+            JOIN public.role r ON r.role_id = a.role_id
+            LEFT JOIN public.permission p ON p.role_id = a.role_id AND p.action = $2
+            LEFT JOIN public.permission rd ON rd.role_id = a.role_id
+                AND $2 = 'read_draft' AND rd.action = 'read'
+            WHERE c.transaction_id = pg_current_xact_id_if_assigned()
+              AND public.document_allowed($1, $2)
+              AND (p.action IS NOT NULL OR rd.action IS NOT NULL
+                   OR ($2 = 'read_draft' AND r.kind IS NOT NULL))
+        $$
+    """)
+    op.execute("REVOKE ALL ON FUNCTION public.document_access_facts(uuid, text) FROM PUBLIC")
+    op.execute("GRANT EXECUTE ON FUNCTION public.document_access_facts(uuid, text) TO docsys")
+
 
 def downgrade() -> None:
+    op.execute("DROP FUNCTION public.document_access_facts(uuid, text)")
     op.execute("REVOKE SELECT (document_id) ON public.document FROM docsys")
     op.execute("DROP POLICY read_document ON public.document")
     op.execute("DROP FUNCTION public.document_allowed(uuid, text)")
     op.execute("DROP FUNCTION public.account_allows(uuid, uuid, uuid, text)")
     op.execute("DROP FUNCTION public.bind_document_access(text, bytea, uuid)")
     op.execute("DROP VIEW public.document_credential")
+    op.execute("DROP FUNCTION public.resolve_document_credential(text, bytea)")
     op.execute("DROP TABLE public.document_context")
     op.execute("DROP FUNCTION public.clear_document_context()")
