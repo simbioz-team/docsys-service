@@ -64,6 +64,7 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting Docsys}
     volumes:
       - readiness:/run/docsys:ro
+      - git:/var/lib/docsys/git
     depends_on:
       db:
         condition: service_healthy
@@ -78,6 +79,7 @@ services:
 volumes:
   postgres:
   readiness:
+  git:
 secrets:
   owner_password:
     # Без файла по-прежнему доступны диагностика и отдельный запуск миграций.
