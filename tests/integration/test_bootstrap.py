@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from time import monotonic, sleep
+from uuid import UUID
 
 import psycopg
 import pytest
@@ -17,6 +18,8 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 
 from docsys.api.main import app
+from docsys.storage.git import GitStorage
+from docsys.storage.publication import Publication
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -32,7 +35,16 @@ def empty_company(migrator: psycopg.Connection) -> Iterator[None]:
         yield
     finally:
         with migrator.transaction():
-            for table in ("auth_session", "role_assignment", "role", "account", "company"):
+            for table in (
+                "auth_session",
+                "role_assignment",
+                "permission",
+                "role",
+                "account",
+                "document",
+                "project",
+                "company",
+            ):
                 migrator.execute(f"DELETE FROM {table}")
 
 
@@ -136,6 +148,60 @@ def test_assignment_failure_rolls_back_installation(
     finally:
         migrator.execute("ALTER TABLE role_assignment DROP CONSTRAINT refuse")
     assert install("owner", path) == 0
+
+
+def test_prepare_first_document_once(
+    tmp_path: Path,
+    migrator: psycopg.Connection,
+    app_db: psycopg.Connection,
+    postgres_port: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def prepare() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "docsys.storage.first_document"],
+            check=False,
+            env={
+                "PYTHONPATH": "src",
+                **{k: v for k, v in os.environ.items() if k.startswith("DOCSYS_MIGRATOR_")},
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    assert prepare().returncode != 0
+    path = tmp_path / "password"
+    password = protected_file(path)
+    assert install("owner", path) == 0
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda _: prepare(), range(2)))
+    assert sorted(result.returncode for result in results) == [0, 1]
+    output = next(result.stdout for result in results if result.returncode == 0)
+    ids = dict(line.split("=") for line in output.splitlines())
+    document = UUID(ids["document_id"])
+    assert migrator.execute("SELECT project_id,document_id FROM document").fetchall() == [
+        (UUID(ids["project_id"]), document)
+    ]
+    assert install("owner", path) == 0
+    assert migrator.execute(
+        "SELECT DISTINCT document_id FROM role_assignment JOIN permission USING (company_id,role_id)"
+    ).fetchall() == [(document,)]
+    monkeypatch.setenv("PGHOST", "127.0.0.1")
+    monkeypatch.setenv("PGPORT", str(postgres_port))
+    monkeypatch.setenv("PGDATABASE", "docsys")
+    monkeypatch.setenv("PGPASSWORD", os.environ["POSTGRES_PASSWORD"])
+    with TestClient(app, base_url="https://testserver") as client:
+        session = client.post("/api/login", json={"login": "owner", "password": password}).cookies[
+            "auth_session"
+        ]
+    publication = Publication(app_db, GitStorage(tmp_path / "git"), auth_session=session)
+    try:
+        revision = publication.save_draft(document, b"First")
+        publication.approve(document, revision)
+        assert publication.read(document).source == b"First"
+    finally:
+        migrator.execute("TRUNCATE revision CASCADE")
 
 
 @pytest.mark.parametrize(
