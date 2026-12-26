@@ -2,7 +2,7 @@ name: check
 
 on:
   push:
-    branches: [main]
+    branches: [service-main]
   pull_request:
 
 permissions:
@@ -40,6 +40,9 @@ jobs:
       - run: google-chrome --version
       - run: npm ci
         working-directory: service/frontend
+
+      # Интеграционные тесты запускают PostgreSQL с --pull never.
+      - run: POSTGRES_PASSWORD=config-only docker compose pull db
 
       # Тот же арбитр, что и локально: check.sh вызывается и хуком Stop,
       # и здесь. Один источник истины про «зелёное».
