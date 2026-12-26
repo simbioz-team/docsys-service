@@ -3,15 +3,15 @@
 Самостоятельный сервис проектных знаний для людей и агентов. Исходные
 решения и границы MVP — `specs/design-canvas--docsys.md`, ADR-001–047.
 
-Для локальной разработки расположи `muagba-opencode`, `docsys-opencode`
-и `docsys-service` рядом. Свод для OpenCode — этот файл.
+Для локальной разработки расположи `docsys-opencode` рядом с сервисом.
+MUAGBA загружает OpenCode из GitHub. База для PR сервиса — `service-main`.
 
 ## Команды
 
 | Что | Команда |
 |---|---|
 | Проверка целиком | `./.opencode/check.sh` |
-| Текущий этап | `python3 ../muagba-opencode/scripts/setup_state.py --json` |
+| Текущий этап | `python3 "$(.opencode/plugin-root)/scripts/setup_state.py" --json` |
 | Проверка документов | `python3 ../docsys-opencode/scripts/check_docs.py` |
 | Пересборка реестров | `python3 ../docsys-opencode/scripts/rebuild_registries.py` |
 

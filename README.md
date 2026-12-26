@@ -59,13 +59,14 @@ Docsys. При нарушении разделения ролей `db` оста�
 ## Окружение разработки
 
 Для работы с документацией нужны Git, Bash и Python 3. Для агентских команд
-откройте OpenCode в корне проекта. Конфигурация ожидает рядом два каталога:
-`../muagba-opencode` (проверено на v0.3.4) и `../docsys-opencode` (локальный
-снимок 0.5.0, `55c8678`). Наличие тегов на удалённом сервере не предполагается.
+откройте OpenCode в корне проекта. OpenCode загружает MUAGBA из
+`github:simbioz-team/muagba-opencode`. Плагин документации нужен рядом:
+`../docsys-opencode` (в CI используется `f3663e3`). База для PR сервиса —
+`service-main`. Ветка `main` содержит отдельную историю плагина.
 
 ```bash
 opencode plugin list
-python3 ../muagba-opencode/scripts/setup_state.py --json
+python3 "$(.opencode/plugin-root)/scripts/setup_state.py" --json
 python3 ../docsys-opencode/scripts/rebuild_registries.py
 ```
 
@@ -76,13 +77,19 @@ python3 ../docsys-opencode/scripts/rebuild_registries.py
 ```bash
 uv sync --frozen
 npm --prefix frontend ci --no-fund --no-audit
+POSTGRES_PASSWORD=config-only docker compose pull db
 ./.opencode/check.sh
 ```
 
 Полный прогон включает проверки документов и кодов ответа, Ruff, mypy,
 pytest, типы TypeScript, сборку Vite и Playwright. Браузерные тесты
-используют тестовый поток событий и ответы API. Проверка с настоящей
-БД описана отдельно в рецепте запуска.
+используют тестовый поток событий и ответы API. Интеграционные тесты
+поднимают одноразовые PostgreSQL 17 в Docker с `--pull never`. Значение
+`config-only` нужно только для разбора Compose при загрузке образа.
+Если Docker исчерпал пул подсетей, задайте `DOCSYS_TEST_NETWORK_POOL`
+для запуска `check.sh`: выберите свободный частный диапазон `/24` или
+крупнее. Каждый стенд получает отдельную `/28`. Для одновременных
+прогонов используйте разные диапазоны.
 
 Для проверки старта из уже собранного образа без внешней сети:
 
