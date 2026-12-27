@@ -80,3 +80,85 @@ button:disabled {
   background: #5b6884;
   cursor: progress;
 }
+
+.document {
+  margin-block: 4vh;
+  overflow-wrap: anywhere;
+}
+
+.document:has(article) {
+  max-width: 62rem;
+}
+
+.document:has(article) [role="status"] {
+  color: #087147;
+  font-weight: 600;
+}
+
+.document article,
+.document form {
+  margin-block: 1.5rem;
+  background: white;
+  border: 1px solid #dce1ea;
+  border-radius: 0.75rem;
+}
+
+.document header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  padding: 1rem clamp(1rem, 4vw, 2rem);
+  border-bottom: 1px solid #dce1ea;
+  color: #506078;
+}
+
+.document code {
+  color: #18243a;
+}
+
+.document pre {
+  white-space: pre-wrap;
+  padding: clamp(1rem, 4vw, 2rem);
+  margin: 0;
+  line-height: 1.65;
+  tab-size: 4;
+}
+
+.document form,
+.document label {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.document form {
+  padding: clamp(1rem, 4vw, 2rem);
+  gap: 1.25rem;
+}
+
+.document h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.document input {
+  min-width: 0;
+  padding: 0.65rem;
+  font: inherit;
+  border: 1px solid #75849b;
+  border-radius: 0.5rem;
+}
+
+.document [role="alert"] {
+  color: #ac3029;
+}
+
+.document > button {
+  background: transparent;
+  color: #374eb1;
+  border: 1px solid;
+}
+
+.document :focus-visible {
+  outline: 3px solid #374eb1;
+  outline-offset: 3px;
+}
