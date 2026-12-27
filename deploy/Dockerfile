@@ -6,6 +6,7 @@ RUN pip install --no-cache-dir uv==0.10.1
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-cache
 COPY src/ /app/src/
+RUN install -d -m 0700 -o 10001 -g 10001 /var/lib/docsys/git
 ENV PYTHONDONTWRITEBYTECODE=1
 USER 10001:10001
 
