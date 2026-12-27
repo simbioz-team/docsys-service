@@ -93,6 +93,13 @@
       "at": "2026-12-27",
       "note": "Согласованная база сервиса service-main: GitHub API подтвердил обязательные check, 1 независимое одобрение и enforce_admins. main относится к отдельной истории плагина.",
       "fingerprint": {}
+    },
+    "check.ci-ran": {
+      "at": "2026-12-27",
+      "note": "GitHub Actions check прошёл в PR #1: https://github.com/simbioz-team/docsys-service/actions/runs/52096294418/job/161086587273 (4m37s)",
+      "fingerprint": {
+        ".opencode/check.sh": "cfb59f72"
+      }
     }
   }
 }
