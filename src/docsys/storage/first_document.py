@@ -64,6 +64,8 @@ def main() -> None:
             user="docsys_migrator",
             password=os.environ["DOCSYS_MIGRATOR_PASSWORD"],
         ) as db:
+            # После ожидания LOCK нужен новый снимок с изменениями другого администратора.
+            db.isolation_level = psycopg.IsolationLevel.READ_COMMITTED
             project, document = prepare(db)
     except KeyError, psycopg.Error:
         raise SystemExit("Проверьте подключение мигратора и состояние схемы.") from None

@@ -150,6 +150,33 @@ def test_assignment_failure_rolls_back_installation(
     assert install("owner", path) == 0
 
 
+def test_concurrent_project_prevents_first_document(
+    tmp_path: Path, migrator: psycopg.Connection
+) -> None:
+    path = tmp_path / "password"
+    protected_file(path)
+    assert install("owner", path) == 0
+    with ThreadPoolExecutor(1) as pool:
+        with migrator.transaction():
+            migrator.execute(
+                "INSERT INTO project SELECT company_id, gen_random_uuid() FROM company"
+            )
+            future = pool.submit(
+                subprocess.call,
+                [sys.executable, "-m", "docsys.storage.first_document"],
+                env={
+                    "PYTHONPATH": "src",
+                    "PGOPTIONS": r"-c default_transaction_isolation=repeatable\ read",
+                    **{k: v for k, v in os.environ.items() if k.startswith("DOCSYS_MIGRATOR_")},
+                },
+                timeout=30,
+            )
+            wait_for_installers(migrator, 1, future)
+        assert future.result() != 0
+    assert migrator.execute("SELECT count(*) FROM project").fetchone() == (1,)
+    assert not migrator.execute("SELECT * FROM document").fetchall()
+
+
 def test_prepare_first_document_once(
     tmp_path: Path,
     migrator: psycopg.Connection,
