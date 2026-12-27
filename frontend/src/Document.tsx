@@ -14,8 +14,9 @@ const messages = {
 type Revision = { revision_id: string; source: string };
 type View = keyof typeof messages | Revision;
 
-async function read(id: string, signal: AbortSignal): Promise<Revision | "missing"> {
-  const response = await fetch(`/api/documents/${id}`, {
+async function read(id: string, section: string | null, signal: AbortSignal): Promise<Revision | "missing"> {
+  const query = section === null ? "" : `?${new URLSearchParams({ section_id: section })}`;
+  const response = await fetch(`/api/documents/${id}${query}`, {
     cache: "no-store",
     signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
   });
@@ -34,7 +35,7 @@ async function read(id: string, signal: AbortSignal): Promise<Revision | "missin
   return { revision_id: data.revision_id, source: data.source };
 }
 
-function useDocument(id: string) {
+function useDocument(id: string, section: string | null) {
   const client = useQueryClient();
   const [view, setView] = useState<View>("loading");
   const [attempt, setAttempt] = useState(0);
@@ -44,9 +45,11 @@ function useDocument(id: string) {
       setView("invalid");
       return;
     }
-    const queryKey = ["document", id];
+    const queryKey = ["document", id, section];
     const session = new BroadcastChannel("docsys:auth");
     let stream: EventSource | undefined;
+    let release: (() => void) | undefined;
+    let timer: number | undefined;
     let suspended = false;
     let generation = 0;
 
@@ -57,24 +60,28 @@ function useDocument(id: string) {
     }
 
     function close() {
+      window.clearTimeout(timer);
+      release?.();
+      release = undefined;
       stream?.close();
       stream = undefined;
       clear();
     }
 
-    async function refresh() {
+    async function refresh(poll = false) {
       clear();
       const current = generation;
-      setView("loading");
+      if (!poll) setView("loading");
       try {
         const result = await client.fetchQuery({
           queryKey,
-          queryFn: ({ signal }) => read(id, signal),
+          queryFn: ({ signal }) => read(id, section, signal),
           retry: false,
           networkMode: "always",
         });
         if (current !== generation) return;
         if (result === "missing") close();
+        else if (poll) timer = window.setTimeout(() => refresh(true), 1500);
         setView(result);
       } catch {
         if (current !== generation) return;
@@ -91,6 +98,35 @@ function useDocument(id: string) {
         return;
       }
       setView("loading");
+      void subscribe(generation);
+    }
+
+    // У HTTP/1.1 в Chrome шесть соединений на origin. Оставляем два
+    // для REST и навигации. Остальные вкладки перепроверяют доступ по REST.
+    async function subscribe(current: number) {
+      if (navigator.locks) {
+        for (let slot = 0; slot < 4; slot++) {
+          if (current !== generation) return;
+          let acquired = false;
+          try {
+            await navigator.locks.request(`docsys:sse:${slot}`, { ifAvailable: true }, (lock) => {
+              if (!lock || current !== generation) return;
+              acquired = true;
+              return new Promise<void>((resolve) => {
+                release = resolve;
+                openStream();
+              });
+            });
+          } catch {
+            break;
+          }
+          if (acquired) return;
+        }
+      }
+      if (current === generation) void refresh(true);
+    }
+
+    function openStream() {
       const events = new EventSource(`/api/documents/${id}/events`);
       stream = events;
       // При каждом подключении сервер сначала присылает snapshot.
@@ -150,7 +186,7 @@ function useDocument(id: string) {
       window.removeEventListener("pageshow", show);
       close();
     };
-  }, [client, id, attempt]);
+  }, [client, id, section, attempt]);
 
   return { view, retry: () => setAttempt((value) => value + 1) };
 }
@@ -184,17 +220,17 @@ function Login() {
         setError("Проверьте логин и пароль.");
         return;
       }
-      if (
-        result.status !== 200 ||
-        (await result.json())?.code !== "auth.signed_in"
-      ) {
-        throw new Error();
-      }
-      // Cookie изменилась во всех вкладках. Не передаём ни её, ни логин.
+      // Set-Cookie уже применён на этапе заголовков. Даже при обрыве
+      // тела ответа права определит новое подключение с текущей cookie.
+      if (result.status !== 200) throw new Error();
       const session = new BroadcastChannel("docsys:auth");
-      session.postMessage("auth.signed_in");
+      session.postMessage("revalidate");
       session.close();
     } catch {
+      // Сетевой сбой возможен и между применением cookie и возвратом fetch.
+      const session = new BroadcastChannel("docsys:auth");
+      session.postMessage("uncertain");
+      session.close();
       setError("Не удалось войти. Попробуйте ещё раз.");
     } finally {
       setPending(false);
@@ -219,7 +255,8 @@ function Login() {
 }
 
 export function Document({ id }: { id: string }) {
-  const { view, retry } = useDocument(id);
+  const section = new URLSearchParams(location.search).get("section_id");
+  const { view, retry } = useDocument(id, section);
   return (
     <main className="document">
       <strong>Docsys</strong>

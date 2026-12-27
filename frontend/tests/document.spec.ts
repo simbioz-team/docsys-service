@@ -136,7 +136,31 @@ test("одинаковый отказ, вход с клавиатуры и по�
   expect(await page.evaluate(() => document.cookie)).toBe("");
 });
 
-test("смена учётной записи в соседней вкладке закрывает старую подписку", async ({ page }) => {
+test("ссылка на раздел запрашивает только его и подразделы", async ({ page }) => {
+  const section = { ...a, source: "# Раздел\n## Подраздел\nТекст" };
+  await page.route(origin + path + "?section_id=part", route => route.fulfill({ json: section }));
+  await page.goto(origin + link + "&section_id=part");
+  await shows(page, section);
+  await expect(page.locator("body")).not.toContainText("# А");
+});
+
+test("шесть вкладок читают документ и очищают его при отзыве", async ({page}) => {
+  const tabs = [page];
+  try {
+    for (let i = 0; i < 6; i++) {
+      if (i) tabs.push(await page.context().newPage());
+      await tabs[i].goto(origin + link);
+      await shows(tabs[i], a);
+    }
+    allowed = false;
+    await cleared(tabs[5]);
+  } finally {
+    await Promise.all(tabs.slice(1).map(tab => tab.close()));
+  }
+});
+
+for (const broken of [false, true]) {
+test(`смена учётной записи закрывает старую подписку, повреждённое тело: ${broken}`, async ({ page }) => {
   await page.goto(origin + link);
   await shows(page, a);
   const other = await page.context().newPage();
@@ -144,7 +168,7 @@ test("смена учётной записи в соседней вкладке 
   await other.route("**/api/login", (route) =>
     route.fulfill({
       headers: { "Set-Cookie": "auth_session=other; Path=/; HttpOnly" },
-      json: { code: "auth.signed_in" },
+      body: broken ? '{"code":' : JSON.stringify({ code: "auth.signed_in" }),
     }),
   );
   await other.goto(origin + link);
@@ -155,6 +179,7 @@ test("смена учётной записи в соседней вкладке 
   await cleared(page);
   await other.close();
 });
+}
 
 test("reset очищает открытую редакцию, даже если поток ещё не закрылся", async ({ page }) => {
   await page.goto(origin + link);
