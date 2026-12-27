@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { Document } from "./Document";
 import "./style.css";
 
 const client = new QueryClient();
@@ -117,8 +118,10 @@ function Installation() {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Не найден корневой элемент");
+const documentId = new URLSearchParams(location.search).get("document_id");
+if (documentId !== null) document.title = "Документ — Docsys";
 createRoot(root).render(
   <QueryClientProvider client={client}>
-    <Installation />
+    {documentId === null ? <Installation /> : <Document id={documentId.toLowerCase()} />}
   </QueryClientProvider>,
 );
