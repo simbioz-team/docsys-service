@@ -89,6 +89,18 @@ def replace(api: httpx.Client, base: str, source: str = B) -> str:
     return str(UUID(response.json()["revision_id"]))
 
 
+def test_retry_approval_of_latest_revision(api: httpx.Client, migrator: psycopg.Connection) -> None:
+    revision = draft(api)
+    approve(api, revision)
+    approve(api, revision)
+    for table in ("approval", "publication_job"):
+        assert migrator.execute(f"SELECT count(*) FROM {table}").fetchone() == (1,)
+    replace(api, revision)
+    stale = api.post(f"{URL}/approve", headers=cookie(APPROVE), json={"revision_id": revision})
+    assert stale.status_code == 409
+    assert stale.json()["code"] == "auth.document_conflict"
+
+
 def test_link_revision_section_and_draft(api: httpx.Client, migrator: psycopg.Connection) -> None:
     a = draft(api)
     missing(api.get(URL, headers=cookie(EDIT)))
