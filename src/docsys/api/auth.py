@@ -52,8 +52,8 @@ def login(request: Request, response: Response, body: object = Body(None)) -> di
     return {"code": "auth.signed_in"}
 
 
-def identify(db: psycopg.Connection, request: Request) -> Account | None:
-    """Вызывать на каждом запросе. Смешанные учётные данные не дают входа."""
+def credentials(request: Request) -> tuple[str | None, str | None]:
+    """Сессия или токен для проверки в БД. Смешанные данные не дают входа."""
     headers = request.headers.getlist("authorization")
     # request.cookies оставляет только последнее значение при совпадении имён.
     sessions = [
@@ -64,9 +64,19 @@ def identify(db: psycopg.Connection, request: Request) -> Account | None:
     ]
     if headers:
         if len(headers) != 1 or sessions:
-            return None
+            return None, None
         match = re.fullmatch(r"(?i:Bearer) +([A-Za-z0-9._~+/-]+=*)", headers[0])
-        return find_agent_token(db, match[1]) if match else None
+        return None, match[1] if match else None
     if len(sessions) == 1 and sessions[0]:
-        return find_auth_session(db, sessions[0])
+        return sessions[0], None
+    return None, None
+
+
+def identify(db: psycopg.Connection, request: Request) -> Account | None:
+    """Вызывать на каждом запросе."""
+    session, token = credentials(request)
+    if token:
+        return find_agent_token(db, token)
+    if session:
+        return find_auth_session(db, session)
     return None

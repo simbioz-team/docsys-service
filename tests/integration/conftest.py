@@ -3,9 +3,13 @@ import secrets
 import subprocess
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from ipaddress import IPv4Network
+from itertools import count
 
 import psycopg
 import pytest
+
+_subnets = count(secrets.randbits(32))
 
 TEST_DB = """
 services:
@@ -21,6 +25,18 @@ services:
 @contextmanager
 def _isolated_db() -> Iterator[Callable[..., str]]:
     project = f"docsys-integration-{secrets.token_hex(8)}"
+    override = TEST_DB
+    # На общей машине стандартный пул Docker может закончиться. Каждому
+    # стенду нужна своя сеть, даже внутри одного запуска pytest.
+    if pool := os.environ.get("DOCSYS_TEST_NETWORK_POOL"):
+        network = IPv4Network(pool)
+        if not network.is_private or network.prefixlen > 24:
+            raise ValueError("DOCSYS_TEST_NETWORK_POOL: нужна частная сеть /24 или крупнее")
+        offset = next(_subnets) % (network.num_addresses // 16) * 16
+        subnet = IPv4Network((network.network_address + offset, 28))
+        override += (
+            f"\nnetworks:\n  default:\n    ipam:\n      config:\n        - subnet: {subnet}\n"
+        )
 
     def compose(*args: str) -> str:
         return subprocess.check_output(
@@ -37,7 +53,7 @@ def _isolated_db() -> Iterator[Callable[..., str]]:
                 "-",
                 *args,
             ],
-            input=TEST_DB,
+            input=override,
             text=True,
         ).strip()
 

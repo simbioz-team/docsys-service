@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from docsys.api.auth import router as auth_router
+from docsys.api.documents import router as documents_router
 
 CHECKED = Path("/run/docsys/checked")
 
@@ -91,6 +92,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Docsys", lifespan=lifespan)
 app.include_router(auth_router)
+app.include_router(documents_router)
 
 
 @app.get("/api/health", responses={503: {"description": "Dependency unavailable"}})

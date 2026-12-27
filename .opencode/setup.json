@@ -4,7 +4,7 @@
     "ui": true,
     "storage": true,
     "model": true,
-    "remote": false
+    "remote": true
   },
   "confirmed": {
     "product.audit": {
@@ -61,11 +61,11 @@
       }
     },
     "const.enforced": {
-      "at": "2026-12-15",
-      "note": "Повторная проверка агентом по разрешению владельца на рутинные действия. После подтверждения ADR-045 добавлен только точный запуск python3 .opencode/tools/check_specs.py. 6/6 машинных проб Э7 и проверка семи принципов прошли; продуктовые испытания при сдаче.",
+      "at": "2026-12-27",
+      "note": "Владелец подтвердил сохранение правил opencode.jsonc 27.12.2026 после обновления MUAGBA. Защита рамок действующая.",
       "fingerprint": {
         "docs/constitution.md": "25533239",
-        "opencode.jsonc": "5e4cb887"
+        "opencode.jsonc": "2e3510d8"
       }
     },
     "roles.parallel": {
@@ -85,6 +85,18 @@
     "dry.passed": {
       "at": "2026-12-15",
       "note": "Владелец подтвердил в сессии 15.12.2026: T008 da1bc6b: отдельное дерево, отрицательная проба, ревью, слияние, независимая приёмка PostgreSQL и очистки",
+      "fingerprint": {
+        ".opencode/check.sh": "cfb59f72"
+      }
+    },
+    "git.protected": {
+      "at": "2026-12-27",
+      "note": "Согласованная база сервиса service-main: GitHub API подтвердил обязательные check, 1 независимое одобрение и enforce_admins. main относится к отдельной истории плагина.",
+      "fingerprint": {}
+    },
+    "check.ci-ran": {
+      "at": "2026-12-27",
+      "note": "GitHub Actions check прошёл в PR #1: https://github.com/simbioz-team/docsys-service/actions/runs/52096294418/job/161086587273 (4m37s)",
       "fingerprint": {
         ".opencode/check.sh": "cfb59f72"
       }

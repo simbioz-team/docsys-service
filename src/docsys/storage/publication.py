@@ -143,6 +143,13 @@ class Publication:
             )
             if locked.source != revision.source:
                 raise StorageError
+            # Повтор после потери ответа: база, права и снимок уже проверены
+            # под блокировкой. Не создаём повторно утверждение, индекс и событие.
+            if self.db.execute(
+                "SELECT 1 FROM public.active_revision WHERE document_id=%s AND revision_id=%s",
+                (document_id, revision_id),
+            ).fetchone():
+                return
             result = run_authorized(
                 self.db,
                 document_id,

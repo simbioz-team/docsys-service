@@ -46,5 +46,85 @@
     "client_action": "Предложить повторить вход позже",
     "state": "active",
     "added_by": "001-T013"
+  },
+  {
+    "id": "auth.document_read",
+    "class": "200",
+    "meaning": "Прочитана доступная редакция документа или раздела",
+    "client_action": "Показать текст и ID редакции",
+    "state": "active",
+    "added_by": "001-T005"
+  },
+  {
+    "id": "auth.document_saved",
+    "class": "201",
+    "meaning": "Сохранён черновик документа",
+    "client_action": "Сохранить ссылку и ID редакции для сверки",
+    "state": "active",
+    "added_by": "001-T005"
+  },
+  {
+    "id": "auth.document_approved",
+    "class": "200",
+    "meaning": "Редакция утверждена",
+    "client_action": "Перечитать действующую редакцию",
+    "state": "active",
+    "added_by": "001-T005"
+  },
+  {
+    "id": "auth.document_missing",
+    "class": "404",
+    "meaning": "Запрошенные данные недоступны или отсутствуют",
+    "client_action": "Очистить представление и кеш документа",
+    "state": "active",
+    "added_by": "001-T005"
+  },
+  {
+    "id": "auth.document_conflict",
+    "class": "409",
+    "meaning": "Указанная база или утверждаемая редакция не последняя",
+    "client_action": "Сохранить ввод и согласовать с доступной редакцией",
+    "state": "active",
+    "added_by": "001-T005"
+  },
+  {
+    "id": "auth.document_invalid",
+    "class": "422",
+    "meaning": "Неверные параметры запроса или исходник документа",
+    "client_action": "Проверить параметры и разметку",
+    "state": "active",
+    "added_by": "001-T005"
+  },
+  {
+    "id": "auth.document_duplicate_sections",
+    "class": "422",
+    "meaning": "В исходнике повторяются ID разделов",
+    "client_action": "Показать строки всех повторов",
+    "state": "active",
+    "added_by": "001-T005"
+  },
+  {
+    "id": "auth.document_unavailable",
+    "class": "503",
+    "meaning": "Хранилище документа недоступно или снимок не подтверждён",
+    "client_action": "Не использовать кеш, повторить чтение позже",
+    "state": "active",
+    "added_by": "001-T005"
+  },
+  {
+    "id": "auth.document_snapshot",
+    "class": "200",
+    "meaning": "SSE: подписка открыта или действующая редакция изменилась",
+    "client_action": "Перечитать документ через REST",
+    "state": "active",
+    "added_by": "001-T005"
+  },
+  {
+    "id": "auth.document_reset",
+    "class": "200",
+    "meaning": "SSE: доступ к документу больше не подтверждён",
+    "client_action": "Закрыть подписку, отменить запросы, очистить представление и кеш",
+    "state": "active",
+    "added_by": "001-T005"
   }
 ]
